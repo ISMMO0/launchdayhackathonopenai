@@ -670,20 +670,20 @@ f"""SELECT revision, {PLAN_TRIGGER}, source_id, change_summary, created_at, leng
                 return None
             return {"status": row["status"], "site": json.loads(row["site"]) if row["site"] else None}
 
-    def start_prototype(self, project_id: str) -> bool:
+    def start_prototype(self, project_id: str, *, replace: bool = False) -> bool:
         with self.connect(write=True) as db:
             result = db.execute(
                 """INSERT INTO prototypes (project_id, status) VALUES (?, 'building')
                 ON CONFLICT(project_id) DO UPDATE SET status = 'building'
-                WHERE prototypes.status = 'failed'""", (project_id,),
+                WHERE prototypes.status = 'failed' OR (? AND prototypes.status = 'ready')""", (project_id, int(replace)),
             )
             return result.rowcount == 1
 
-    def finish_prototype(self, project_id: str, site: PrototypeSite | None) -> None:
+    def finish_prototype(self, project_id: str, site: PrototypeSite | dict | None) -> None:
         with self.connect(write=True) as db:
             db.execute(
                 "UPDATE prototypes SET status = ?, site = ? WHERE project_id = ? AND status = 'building'",
-                ("ready" if site else "failed", site.model_dump_json() if site else None, project_id),
+                ("ready" if site else "failed", json.dumps(site) if isinstance(site, dict) else site.model_dump_json() if site else None, project_id),
             )
 
     def list_projects(self, limit: int = 25, offset: int = 0) -> list[dict]:

@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from pydantic import Field, StringConstraints
 
 from .models import ModelOutput
+from .website_artifact import WebsiteArtifact
 
 ShortCopy = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 Heading = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -37,6 +38,7 @@ class PrototypeSite(ModelOutput):
     offer_description: BodyCopy
     action_label: ShortCopy
     landing: LandingDetails
+    artifact: WebsiteArtifact | None = None
 
 
 def report_brief(project: dict) -> dict:
@@ -44,6 +46,9 @@ def report_brief(project: dict) -> dict:
         "idea": project["idea"],
         "location": project["location"],
         "analysis": project["analysis"],
+        "business_brief": project.get("brief"),
+        "launch_plan": project.get("launch_plan"),
+        "saved_web_notes": project.get("saved_web_notes", []),
         "competitors": [
             {
                 "name": company["name"],
