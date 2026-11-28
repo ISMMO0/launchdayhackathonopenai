@@ -1,18 +1,26 @@
 import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Compass } from 'lucide-react'
 import { api, readableError } from './api'
 import type { Config, Project, ProjectPage, ProjectSummary } from './api'
-import { DemoBadge, Hero, ModeNotice, ProjectList, Workspace } from './Workspace'
+import { Dashboard } from './Dashboard'
+import { Connectors } from './Connectors'
+import { Library } from './Library'
 import { Report } from './Report'
+import { PrototypePanel } from './PrototypePanel'
+import { Logo } from './ui'
 import './styles.css'
 
-function currentProject() {
-  return location.hash.match(/^#\/projects\/([^/]+)$/)?.[1] ?? null
+type Route = { page: 'dashboard'; id: string | null } | { page: 'library' } | { page: 'connectors' }
+
+function currentRoute(): Route {
+  if (location.hash === '#/library') return { page: 'library' }
+  if (location.hash === '#/connectors') return { page: 'connectors' }
+  return { page: 'dashboard', id: location.hash.match(/^#\/projects\/([^/]+)$/)?.[1] ?? null }
 }
 
 function App() {
-  const [id, setId] = useState(currentProject)
+  const [route, setRoute] = useState(currentRoute)
+  const id = route.page === 'dashboard' ? route.id : null
   const [config, setConfig] = useState<Config | null>(null)
   const [configError, setConfigError] = useState('')
   const [project, setProject] = useState<Project | null>(null)
@@ -45,7 +53,7 @@ function App() {
 
   useEffect(() => {
     function navigate() {
-      setId(currentProject())
+      setRoute(currentRoute())
       setProject(null)
       setDetailError('')
       window.scrollTo(0, 0)
@@ -97,35 +105,51 @@ function App() {
   }, [id, projects])
 
   function onCreated(projectId: string) {
+    setAttempt(value => value + 1)
     location.hash = '/projects/' + projectId
     void loadProjects()
   }
 
+  const running = projects.some(row => row.status === 'running')
+  const current = project?.id === id ? project : null
+  const errors = [configError, detailError, listError].filter(Boolean)
+
   return (
     <>
       <header className="topbar">
-        <div className="topbar-inner">
-          <a className="brand" href="#/" aria-label="Fieldwork home"><span><Compass size={20} aria-hidden="true" /></span>Fieldwork</a>
-          <span className="brand-description">Market research</span>
-          {config?.mode === 'demo' && <DemoBadge />}
+        <a className="brand" href="#/" aria-label="Fieldwork dashboard"><Logo />Fieldwork</a>
+        <nav className="tabs" aria-label="Main">
+          <a href="#/" aria-current={route.page === 'dashboard' ? 'page' : undefined}>Dashboard</a>
+          <a href="#/library" aria-current={route.page === 'library' ? 'page' : undefined}>
+            Research library{projects.length > 0 && <span className="count">{projects.length}{hasMore ? '+' : ''}</span>}
+          </a>
+          <a href="#/connectors" aria-current={route.page === 'connectors' ? 'page' : undefined}>Connectors</a>
+        </nav>
+        <div className="topbar-status">
+          <span className={'pulse' + (running ? ' is-live' : '')} aria-hidden="true" />
+          {running ? 'Agents working' : 'Agents on standby'}
+          {config && <span className="mode-badge">{config.mode === 'demo' ? 'Demo data' : 'Live research'}</span>}
         </div>
       </header>
-      <main className={'shell' + (id ? ' report-shell' : '')}>
-        {!id && <Hero />}
-        {!id && config && <ModeNotice config={config} />}
-        {configError && <p role="alert" className="banner-error">{configError} <button className="text-button" onClick={() => setAttempt(attempt + 1)}>Retry</button></p>}
-        <div className="workspace-grid">
-          {id ? (
-            <div>
-              {detailError && <p role="alert" className="banner-error">{detailError} <button className="text-button" onClick={() => setAttempt(attempt + 1)}>Retry</button></p>}
-              {project?.id === id && config ? <Report key={id} project={project} config={config} /> : !detailError && <p role="status" className="card list-state">Loading report…</p>}
+      {errors.length > 0 && (
+        <p role="alert" className="banner-error">{errors[0]}
+          <button className="ghost-link" onClick={() => { setAttempt(attempt + 1); void loadProjects() }}>Retry</button>
+        </p>
+      )}
+      <main>
+        {route.page === 'connectors' ? <Connectors /> : route.page === 'library' ? (
+          <Library projects={projects} pending={pending} hasMore={hasMore} onMore={() => loadProjects(projects.length)} />
+        ) : <>
+          <Dashboard config={config} project={current} projectId={id} projects={projects} onCreated={onCreated} />
+          {current && config && current.companies.length > 0 && (
+            <div key={current.id} className="project-desk">
+              <aside className="report-pane" aria-label="Market report" tabIndex={0}>
+                <Report project={current} config={config} />
+              </aside>
+              <PrototypePanel project={current} config={config} />
             </div>
-          ) : <Workspace config={config} onCreated={onCreated} />}
-          <div className="sidebar">
-            {listError && <p className="banner-error" role="alert">{listError} <button className="text-button" onClick={() => loadProjects()}>Retry</button></p>}
-            <ProjectList projects={projects} pending={pending} hasMore={hasMore} selected={id} onMore={() => loadProjects(projects.length)} />
-          </div>
-        </div>
+          )}
+        </>}
       </main>
     </>
   )

@@ -4,6 +4,7 @@ export type Status = 'running' | 'complete' | 'partial' | 'failed' | 'interrupte
 export interface Config {
   mode: Mode
   live_configured: boolean
+  codex_configured: boolean
   map_tile_url: string
   map_tile_attribution: string
 }
@@ -53,8 +54,26 @@ export interface Insight {
 export interface Project extends ProjectSummary {
   companies: Company[]
   analysis: { gap: Insight | null; recommendations: Insight[] } | null
-  events: { id: number; stage: 'scout' | 'research' | 'analysis' | 'outcome'; message: string; at: string }[]
+  outcome?: 'complete' | 'partial' | 'failed' | 'interrupted' | 'needs_input' | 'cancelled'
+  clarification?: { field: 'idea' | 'location'; question: string }[] | null
+  plan?: { revision: number; trigger: string; created_at: string } | null
+  events: { id: number; stage: string; message: string; at: string }[]
+  prototype: Prototype | null
 }
+
+export interface PrototypeSite {
+  name: string
+  theme: 'plum' | 'pine' | 'terracotta'
+  headline: string
+  description: string
+  offer_title: string
+  offer_description: string
+  action_label: string
+}
+
+export type Prototype =
+  | { status: 'building' | 'failed'; site: null }
+  | { status: 'ready'; site: PrototypeSite }
 
 export interface ProjectPage {
   projects: ProjectSummary[]

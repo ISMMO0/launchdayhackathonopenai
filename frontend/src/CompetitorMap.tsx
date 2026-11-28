@@ -12,8 +12,8 @@ export function CompetitorMap({ companies, config, selected, onSelect }: {
 }) {
   const pinned = companies.flatMap((company, index) => company.pin ? [{ company, index, pin: company.pin }] : [])
   return (
-    <section className="card map-card" aria-labelledby="map-title">
-      <div className="section-title">
+    <section className="map-card" aria-labelledby="map-title">
+      <div className="section-head">
         <h2 id="map-title">Competitor map</h2>
         <p>{pinned.length} of {companies.length} competitors mapped</p>
       </div>
