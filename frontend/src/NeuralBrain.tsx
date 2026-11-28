@@ -5,10 +5,8 @@ export type Stage = 'idle' | 'scout' | 'research' | 'analysis' | 'done' | 'faile
 // Violet, amber, teal, magenta, blue, bone. Scout = blue, Researchers = violet, Analyst = teal.
 const COLORS = ['#8052ff', '#ffb829', '#2ed3b7', '#e255c9', '#4c8dff', '#ece8ff']
 const AGENT_COLOR: Partial<Record<Stage, number>> = { scout: 4, research: 0, analysis: 2 }
-const BRAIN = 2600
-const AMBIENT = 340
-const NERVES = 900
-const PULSES = 46
+const FULL = { brain: 2600, ambient: 340, nerves: 900, pulses: 46 }
+const LITE = { brain: 900, ambient: 70, nerves: 320, pulses: 10 }
 const ALPHAS = [0.28, 0.55, 0.95]
 
 function random(seed: number) {
@@ -53,7 +51,7 @@ function brainPoint(r: () => number): [number, number, number] | null {
   return [Math.cos(angle) * radius, -0.32 - depth * 0.62, -0.32 - depth * 0.12 + Math.sin(angle) * radius]
 }
 
-function createScene() {
+function createScene({ brain: BRAIN, ambient: AMBIENT, nerves: NERVES, pulses: PULSES }: typeof FULL) {
   const r = random(17)
   const count = BRAIN + AMBIENT
   const home = new Float32Array(count * 3)
@@ -101,11 +99,11 @@ function createScene() {
     const tilt = -0.9 + k * 0.45 + (r() - 0.5) * 0.2, turn = r() * Math.PI
     return { tilt, turn, radius: 1.22 + k * 0.13, dir: k % 2 ? 1 : -1 }
   })
-  return { count, home, pos, vel, phase, speed, stiffness, size, color, core, nerves, pulses, rings, r }
+  return { BRAIN, PULSES, count, home, pos, vel, phase, speed, stiffness, size, color, core, nerves, pulses, rings, r }
 }
 
 /** `frame` pins the brain's centre (fraction of height) and size (fraction of height) for small embeds. */
-export function NeuralBrain({ stage, rings, frame }: { stage: Stage; rings: number; frame?: { center: number; size: number } }) {
+export function NeuralBrain({ stage, rings, frame, lite }: { stage: Stage; rings: number; frame?: { center: number; size: number }; lite?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const stageRef = useRef(stage)
   const ringsRef = useRef(rings)
@@ -118,7 +116,8 @@ export function NeuralBrain({ stage, rings, frame }: { stage: Stage; rings: numb
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
-    const scene = createScene()
+    const scene = createScene(lite ? LITE : FULL)
+    const { BRAIN, PULSES } = scene
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)')
     const weights = { brain: 1, scout: 0, research: 0, analysis: 0 }
     const pointer = { x: 0, y: 0, tx: 0, ty: 0 }
@@ -235,7 +234,7 @@ export function NeuralBrain({ stage, rings, frame }: { stage: Stage; rings: numb
         const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2]
         const rx = x * cy - z * sy, rz0 = x * sy + z * cy
         const ry = y * cp - rz0 * sp, rz = y * sp + rz0 * cp
-        const perspective = distance / (distance - rz)
+        const perspective = Math.min(1.9, distance / Math.max(0.4, distance - rz))
         screen[i * 4] = centerX + rx * scale * perspective
         screen[i * 4 + 1] = centerY - ry * scale * perspective
         screen[i * 4 + 2] = size[i] * grain * perspective * (stage === 'failed' ? 0.85 : 1)

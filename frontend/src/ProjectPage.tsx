@@ -10,10 +10,11 @@ import { ProjectChat } from './ProjectChat'
 import { PrototypePanel, usePrototype } from './PrototypePanel'
 import type { PrototypeState } from './PrototypePanel'
 import { Findings, factNumbers, openFact } from './Report'
+import { LiquidMetalHover } from './LiquidMetal'
 import { NeuralBrain } from './NeuralBrain'
 import { CodexMark, DemoBadge, StatusPill, factCount, host } from './ui'
 
-type PanelId = 'summary' | 'market' | 'plan' | 'competitors' | 'sources' | 'mvp' | 'chat'
+type PanelId = 'summary' | 'market' | 'plan' | 'competitors' | 'sources' | 'mvp'
 
 const KIND_COLORS = { offering: 'var(--research)', price: 'var(--saffron)', rating: 'var(--analysis)', location: 'var(--scout)' }
 const BASIS = { evidence: 'Evidence', recommendation: 'Recommendation', assumption: 'Assumption' }
@@ -389,9 +390,18 @@ export function ProjectPage({ project, config }: { project: Project; config: Con
         </header>
 
         <div className="features">
-          <PlanCard project={project} data={data} onOpen={() => show('plan')} />
-          <MvpCard project={project} state={prototype} onOpen={() => show('mvp')} />
+          <LiquidMetalHover><PlanCard project={project} data={data} onOpen={() => show('plan')} /></LiquidMetalHover>
+          <LiquidMetalHover><MvpCard project={project} state={prototype} onOpen={() => show('mvp')} /></LiquidMetalHover>
         </div>
+
+        <section className="project-ask" aria-labelledby="ask-title">
+          <div className="ask-head">
+            <span className="panel-icon" aria-hidden="true"><MessagesSquare size={18} /></span>
+            <div><h2 id="ask-title">Ask about this project</h2>
+              <p>Answers cite saved evidence. Nothing is added to the plan unless you ask.</p></div>
+          </div>
+          <div className="project-chat"><ProjectChat project={project} onPlanChanged={() => setPlanVersion(version => version + 1)} /></div>
+        </section>
 
         <div className="panels">
           <Panel id="summary" icon={<Layers size={18} />} title="Summary" open={open.has('summary')} onToggle={() => toggle('summary')}
@@ -489,11 +499,6 @@ export function ProjectPage({ project, config }: { project: Project; config: Con
           <Panel id="mvp" icon={<PanelsTopLeft size={18} />} title="MVP website" open={open.has('mvp')} onToggle={() => toggle('mvp')}
             meta={site ? `Ready · ${site.name}` : prototype.building ? 'Building…' : 'Not generated yet'}>
             <div className="project-mvp"><PrototypePanel project={project} state={prototype} /></div>
-          </Panel>
-
-          <Panel id="chat" icon={<MessagesSquare size={18} />} title="Ask about this project" open={open.has('chat')} onToggle={() => toggle('chat')}
-            meta="Answers cite saved evidence. Nothing is added to the plan unless you ask">
-            <div className="project-chat"><ProjectChat project={project} onPlanChanged={() => setPlanVersion(version => version + 1)} /></div>
           </Panel>
         </div>
       </article>

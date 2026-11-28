@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ArrowRight, Check, CreditCard } from 'lucide-react'
 import { api, readableError } from './api'
+import { LiquidMetalHover } from './LiquidMetal'
 import type { BillingPlan } from './api'
 
 export const CHECKOUT_KEY = 'fieldwork.checkoutPlan'
@@ -42,7 +43,7 @@ export function BillingOffers({ plans, intro = true, configured = true }: { plan
 
       <div className="billing-plans">
         {plans.map(plan => (
-          <article className="billing-plan" key={plan.id}>
+          <LiquidMetalHover key={plan.id}><article className="billing-plan">
             <div className="billing-plan-heading">
               <span className="billing-plan-icon"><CreditCard size={17} aria-hidden="true" /></span>
               <h3>{plan.name}</h3>
@@ -58,7 +59,7 @@ export function BillingOffers({ plans, intro = true, configured = true }: { plan
               {pending === plan.id ? 'Opening checkout…' : 'Choose ' + plan.name}
               <ArrowRight size={17} aria-hidden="true" />
             </button>
-          </article>
+          </article></LiquidMetalHover>
         ))}
       </div>
 
