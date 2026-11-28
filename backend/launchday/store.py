@@ -1,17 +1,21 @@
 import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from .models import AnalystOutput, Candidate, Finding, Mode, Pin, ProjectInput, Status
+from .models import (
+    AnalystOutput, Candidate, Finding, Mode, Outcome, Pin, ProjectInput, Status, fact_slot, fact_value,
+)
 
+MIGRATIONS = Path(__file__).with_name("migrations")
 SUMMARY = """
-SELECT p.*, r.id AS run_id, r.mode, r.status, r.started_at, r.finished_at, r.message
+SELECT p.id, p.idea, p.location, p.created_at, r.id AS run_id, r.mode, r.status, r.started_at, r.finished_at, r.message
 FROM projects AS p JOIN runs AS r ON r.project_id = p.id
 """
+INTERRUPTED = "The server stopped during research. Saved findings are available."
 
 
 def now() -> datetime:
@@ -20,6 +24,14 @@ def now() -> datetime:
 
 class RunInProgress(Exception):
     pass
+
+
+class JobInProgress(Exception):
+    pass
+
+
+def _json(value: str | None):
+    return json.loads(value) if value else None
 
 
 class Store:
@@ -48,26 +60,90 @@ class Store:
         with self.connect() as db:
             db.commit()
             db.execute("PRAGMA journal_mode = WAL")
-            db.executescript(Path(__file__).with_name("schema.sql").read_text())
+        self.migrate()
+
+    def migrate(self) -> list[str]:
+        """Apply versioned SQL files once each, in order. 0001 is the MVP schema and is a no-op on an MVP database."""
+        applied = []
+        for path in sorted(MIGRATIONS.glob("[0-9]*.sql")):
+            db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
+            try:
+                db.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)")
+                db.execute("BEGIN IMMEDIATE")
+                if db.execute("SELECT 1 FROM schema_migrations WHERE version = ?", (path.stem,)).fetchone():
+                    db.execute("ROLLBACK")
+                    continue
+                try:
+                    for statement in path.read_text().split(";"):
+                        if any(line.strip() and not line.strip().startswith("--") for line in statement.splitlines()):
+                            db.execute(statement)
+                    db.execute("INSERT INTO schema_migrations VALUES (?, ?)", (path.stem, now().isoformat()))
+                    db.execute("COMMIT")
+                except BaseException:
+                    db.execute("ROLLBACK")
+                    raise
+                applied.append(path.stem)
+            finally:
+                db.close()
+        return applied
 
     @staticmethod
-    def _event(db: sqlite3.Connection, run_id: str, stage: str, message: str) -> None:
+    def _event(db: sqlite3.Connection, run_id: str, stage: str, message: str, *,
+               job_id: str | None = None, dedupe: str | None = None) -> None:
+        # `dedupe` makes a progress event idempotent when a stage is replayed after a resume.
         db.execute(
-            "INSERT INTO events (run_id, stage, message, at) VALUES (?, ?, ?, ?)",
-            (run_id, stage, message, now().isoformat()),
+            "INSERT OR IGNORE INTO events (run_id, stage, message, at, job_id, dedupe) VALUES (?, ?, ?, ?, ?, ?)",
+            (run_id, stage, message, now().isoformat(), job_id, dedupe),
         )
 
-    def event(self, run_id: str, stage: str, message: str) -> None:
+    def event(self, run_id: str, stage: str, message: str, *, job_id: str | None = None,
+              dedupe: str | None = None) -> None:
         with self.connect(write=True) as db:
-            self._event(db, run_id, stage, message)
+            self._event(db, run_id, stage, message, job_id=job_id, dedupe=dedupe)
+
+    # ---- stage records: one row per completed stage, written with that stage's domain rows ----
+
+    @staticmethod
+    def _stage(db: sqlite3.Connection, run_id: str, stage: str, key: str = ""):
+        row = db.execute("SELECT * FROM run_stages WHERE run_id = ? AND stage = ? AND key = ?",
+                         (run_id, stage, key)).fetchone()
+        return (dict(row) | {"output": _json(row["output"])}) if row else None
+
+    @staticmethod
+    def _save_stage(db: sqlite3.Connection, run_id: str, stage: str, key: str, output, meta: dict | None) -> None:
+        meta = meta or {}
+        db.execute(
+            "INSERT INTO run_stages VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (run_id, stage, key, json.dumps(output), meta.get("skill"), meta.get("skill_version"),
+             meta.get("skill_sha256"), meta.get("model"), now().isoformat()),
+        )
+
+    def stage(self, run_id: str, stage: str, key: str = "") -> dict | None:
+        with self.connect() as db:
+            return self._stage(db, run_id, stage, key)
+
+    def save_stage(self, run_id: str, stage: str, output, meta: dict | None = None, *, key: str = "",
+                   event: tuple[str, str, str] | None = None, job_id: str | None = None) -> None:
+        """Record a stage output once. `event` is (events.run_id, stage, message)."""
+        with self.connect(write=True) as db:
+            if self._stage(db, run_id, stage, key):
+                return
+            self._save_stage(db, run_id, stage, key, output, meta)
+            if event:
+                self._event(db, event[0], event[1], event[2], job_id=job_id, dedupe=f"{run_id}:{stage}:{key}")
+
+    def stages(self, run_id: str) -> list[dict]:
+        with self.connect() as db:
+            return [dict(row) | {"output": _json(row["output"])} for row in db.execute(
+                "SELECT * FROM run_stages WHERE run_id = ? ORDER BY at, rowid", (run_id,))]
 
     def create(self, request: ProjectInput, mode: Mode) -> tuple[str, str]:
         project_id, run_id, timestamp = str(uuid4()), str(uuid4()), now().isoformat()
         with self.connect(write=True) as db:
             if db.execute("SELECT 1 FROM runs WHERE status = 'running'").fetchone():
                 raise RunInProgress
-            db.execute("INSERT INTO projects VALUES (?, ?, ?, ?)",
-                       (project_id, request.idea, request.location, timestamp))
+            db.execute("INSERT INTO projects (id, idea, location, created_at, request) VALUES (?, ?, ?, ?, ?)",
+                       (project_id, request.idea, request.location or "", timestamp, request.model_dump_json()))
             db.execute(
                 "INSERT INTO runs (id, project_id, mode, status, started_at) VALUES (?, ?, ?, 'running', ?)",
                 (run_id, project_id, mode, timestamp),
@@ -75,64 +151,354 @@ class Store:
             self._event(db, run_id, "scout", "Research started.")
         return project_id, run_id
 
-    def save_candidates(self, project_id: str, run_id: str, candidates: list[Candidate]) -> list[int]:
-        links = []
+    def request(self, project_id: str) -> ProjectInput:
+        """The founder's request. MVP projects have no stored request, so idea and location are used."""
+        with self.connect() as db:
+            row = db.execute("SELECT idea, location, request FROM projects WHERE id = ?", (project_id,)).fetchone()
+        if row["request"]:
+            return ProjectInput.model_validate_json(row["request"])
+        return ProjectInput(idea=row["idea"], location=row["location"] or None)
+
+    def save_brief(self, project_id: str, request: ProjectInput, brief: dict | None) -> None:
         with self.connect(write=True) as db:
-            for index, company in enumerate(candidates):
+            db.execute("UPDATE projects SET idea = ?, location = ?, request = ?, brief = ? WHERE id = ?",
+                       (request.idea, request.location or "", request.model_dump_json(),
+                        json.dumps(brief) if brief else None, project_id))
+
+    def save_candidates(self, project_id: str, run_id: str, candidates: list[Candidate], *,
+                        owner: str | None = None, meta: dict | None = None, stage: str = "scout") -> list[int]:
+        """Link competitors to the project. `owner` is the run or job whose stage record makes this idempotent."""
+        owner = owner or run_id
+        job_id = owner if owner != run_id else None
+        with self.connect(write=True) as db:
+            done = self._stage(db, owner, stage)
+            if done:
+                return done["output"]["links"]
+            links = []
+            position = db.execute("SELECT count(*) FROM project_companies WHERE project_id = ?", (project_id,)).fetchone()[0]
+            for company in candidates:
                 db.execute("INSERT INTO companies (domain) VALUES (?) ON CONFLICT DO NOTHING", (company.domain,))
                 company_id = db.execute(
                     "SELECT id FROM companies WHERE domain = ?", (company.domain,),
                 ).fetchone()["id"]
+                if db.execute("SELECT 1 FROM project_companies WHERE project_id = ? AND company_id = ?",
+                              (project_id, company_id)).fetchone():
+                    continue
                 link_id = db.execute(
-                    """INSERT INTO project_companies (project_id, company_id, position, name, website, discovery)
-                    VALUES (?, ?, ?, ?, ?, ?)""",
-                    (project_id, company_id, index, company.name, company.website, company.discovery.model_dump_json()),
+                    """INSERT INTO project_companies (project_id, company_id, position, name, website, discovery, added_by)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (project_id, company_id, position + len(links), company.name, company.website,
+                     company.discovery.model_dump_json(), job_id),
                 ).lastrowid
                 links.append(link_id)
-            message = f"{len(links)} competitors identified." if links else "No competitors with eligible sources found."
-            self._event(db, run_id, "scout", message)
+            if job_id:
+                message = f"{len(links)} new competitors added." if links else "No new eligible competitors found."
+            else:
+                message = f"{len(links)} competitors identified." if links else "No competitors with eligible sources found."
+            self._event(db, run_id, "upgrader" if job_id else "scout", message, job_id=job_id)
+            self._save_stage(db, owner, stage, "", {"links": links}, meta)
         return links
 
-    def save_finding(self, run_id: str, link_id: int, name: str, finding: Finding) -> None:
+    @staticmethod
+    def _insert_fact(db: sqlite3.Connection, link_id: int, fact, origin: str) -> int:
+        details = fact.details.model_dump(exclude_none=True) if fact.details else None
+        stamp = now().isoformat()
+        return db.execute(
+            """INSERT INTO facts (link_id, kind, statement, evidence_note, observed_date, source_url, source_title,
+            source_method, retrieved_at, details, slot, origin, created_at, verified_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (link_id, fact.kind, fact.statement, fact.evidence_note,
+             fact.observed_date.isoformat() if fact.observed_date else None,
+             fact.source.url, fact.source.title, fact.source.method,
+             fact.source.retrieved_at.isoformat() if fact.source.retrieved_at else None,
+             json.dumps(details) if details else None, fact_slot(fact.kind, fact.statement, details, fact.source.url),
+             origin, stamp, stamp),
+        ).lastrowid
+
+    def save_finding(self, run_id: str, link_id: int, name: str, finding: Finding, *, meta: dict | None = None,
+                     failed: bool = False) -> dict:
+        """First research of one competitor: facts, status, activity and the stage record in one transaction."""
         with self.connect(write=True) as db:
+            done = self._stage(db, run_id, "research", str(link_id))
+            if done:
+                return done["output"]
             for fact in finding.facts:
-                db.execute(
-                    """INSERT INTO facts (link_id, kind, statement, evidence_note, observed_date,
-                    source_url, source_title, source_method, retrieved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (link_id, fact.kind, fact.statement, fact.evidence_note,
-                     fact.observed_date.isoformat() if fact.observed_date else None,
-                     fact.source.url, fact.source.title, fact.source.method,
-                     fact.source.retrieved_at.isoformat() if fact.source.retrieved_at else None),
-                )
-            db.execute("UPDATE project_companies SET status = ?, pin = ? WHERE id = ?", (
+                self._insert_fact(db, link_id, fact, run_id)
+            db.execute("UPDATE project_companies SET status = ?, pin = ?, notes = ? WHERE id = ?", (
                 "researched" if finding.facts else "unverified",
                 finding.pin.model_dump_json() if finding.pin else None,
+                json.dumps(finding.notes) if finding.notes else None,
                 link_id,
             ))
             message = (f"{name}: {len(finding.facts)} sourced findings saved."
                        if finding.facts else f"{name}: no eligible findings saved.")
             self._event(db, run_id, "research", message)
+            output = {"link_id": link_id, "facts": len(finding.facts), "failed": failed}
+            self._save_stage(db, run_id, "research", str(link_id), output, meta)
+            return output
+
+    def merge_finding(self, job_id: str, run_id: str, link_id: int, name: str, finding: Finding, *,
+                      agent: str, meta: dict | None = None, failed: bool = False) -> dict:
+        """Refresh one competitor without overwriting or deleting evidence.
+
+        - Same identity, same comparable value (or a text fact from the same page, however it is
+          worded): the stored fact is re-verified. No new fact, no change, no plan regeneration.
+        - Same identity, different comparable value: `changed`. The new fact is added and the old one
+          is kept and linked as superseded (before/after provenance).
+        - New identity (new item, new source, or a currency/unit switch that cannot be compared):
+          `observed`, a newly observed claim. It is added beside the existing facts; it does not
+          assert that the market changed.
+        - Stored facts that were not seen again are untouched: unreachable is not withdrawn.
+        `eligible` counts changes plus observations that add a comparable value or a missing kind.
+        """
+        with self.connect(write=True) as db:
+            done = self._stage(db, job_id, "research", str(link_id))
+            if done:
+                return done["output"]
+            current, texts, kinds_before = {}, set(), set()
+            for row in db.execute("SELECT * FROM facts WHERE link_id = ? AND superseded_by IS NULL ORDER BY id", (link_id,)):
+                details = _json(row["details"])
+                slot = fact_slot(row["kind"], row["statement"], details, row["source_url"])
+                current[slot] = (row["id"], fact_value(row["kind"], row["statement"], details))
+                texts.add((row["kind"], " ".join(row["statement"].casefold().split())))
+                kinds_before.add(row["kind"])
+            counts = {"link_id": link_id, "observed": 0, "changed": 0, "verified": 0, "eligible": 0, "failed": failed}
+            stamp = now().isoformat()
+            for fact in finding.facts:
+                details = fact.details.model_dump(exclude_none=True) if fact.details else None
+                slot = fact_slot(fact.kind, fact.statement, details, fact.source.url)
+                value = fact_value(fact.kind, fact.statement, details)
+                old = current.get(slot)
+                same_text = (fact.kind, " ".join(fact.statement.casefold().split())) in texts
+                if (old and (value is None or old[1] == value)) or (value is None and same_text):
+                    if old:
+                        db.execute("UPDATE facts SET verified_at = ? WHERE id = ?", (stamp, old[0]))
+                    counts["verified"] += 1
+                    continue
+                new_id = self._insert_fact(db, link_id, fact, job_id)
+                if old:
+                    db.execute("UPDATE facts SET superseded_by = ? WHERE id = ?", (new_id, old[0]))
+                change = "changed" if old else "observed"
+                db.execute(
+                    "INSERT INTO fact_changes (job_id, link_id, change, before_fact_id, after_fact_id, at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (job_id, link_id, change, old[0] if old else None, new_id, stamp))
+                current[slot] = (new_id, value)
+                counts[change] += 1
+                if old or value is not None or fact.kind not in kinds_before:
+                    counts["eligible"] += 1
+            link = db.execute("SELECT pin, notes FROM project_companies WHERE id = ?", (link_id,)).fetchone()
+            kinds = {row["kind"] for row in db.execute(
+                "SELECT DISTINCT kind FROM facts WHERE link_id = ? AND superseded_by IS NULL", (link_id,))}
+            notes = {k: v for k, v in ((_json(link["notes"]) or {}) | finding.notes).items() if k not in kinds}
+            db.execute("UPDATE project_companies SET status = ?, pin = ?, notes = ? WHERE id = ?", (
+                "researched" if kinds else "unverified",
+                link["pin"] or (finding.pin.model_dump_json() if finding.pin else None),
+                json.dumps(notes) if notes else None, link_id))
+            if counts["observed"] or counts["changed"]:
+                message = (f"{name}: {counts['changed']} confirmed value changes, {counts['observed']} newly observed "
+                           "claims saved with provenance.")
+            elif failed:
+                message = f"{name}: could not be checked. Stored findings are unchanged."
+            else:
+                message = f"{name}: no change. {counts['verified']} stored findings re-verified."
+            self._event(db, run_id, agent, message, job_id=job_id)
+            self._save_stage(db, job_id, "research", str(link_id), counts, meta)
+            return counts
 
     def _finish(
         self, db: sqlite3.Connection, run_id: str, status: Status, message: str, analysis: AnalystOutput | None,
+        outcome: Outcome | None = None, clarification: list[dict] | None = None,
     ) -> None:
         updated = db.execute(
-            """UPDATE runs SET status = ?, message = ?, analysis = ?, finished_at = ?
-            WHERE id = ? AND status = 'running'""",
-            (status, message, analysis.model_dump_json() if analysis else None, now().isoformat(), run_id),
+            """UPDATE runs SET status = ?, message = ?, analysis = COALESCE(?, analysis), finished_at = ?,
+            outcome = ?, clarification = ? WHERE id = ? AND status = 'running'""",
+            (status, message, analysis.model_dump_json() if analysis else None, now().isoformat(),
+             outcome or status, json.dumps(clarification) if clarification else None, run_id),
         )
         if updated.rowcount:
             self._event(db, run_id, "outcome", message)
 
-    def finish(self, run_id: str, status: Status, message: str, analysis: AnalystOutput | None = None) -> None:
+    def finish(self, run_id: str, status: Status, message: str, analysis: AnalystOutput | None = None, *,
+               outcome: Outcome | None = None, clarification: list[dict] | None = None) -> None:
         with self.connect(write=True) as db:
-            self._finish(db, run_id, status, message, analysis)
+            self._finish(db, run_id, status, message, analysis, outcome, clarification)
+
+    def reopen(self, run_id: str, message: str) -> None:
+        """Explicit resume of a stopped run. Keeps the single-active-run rule."""
+        with self.connect(write=True) as db:
+            if db.execute("SELECT 1 FROM runs WHERE status = 'running'").fetchone():
+                raise RunInProgress
+            db.execute("""UPDATE runs SET status = 'running', outcome = NULL, clarification = NULL,
+                       message = NULL, finished_at = NULL WHERE id = ?""", (run_id,))
+            self._event(db, run_id, "scout", message)
+
+    def set_analysis(self, run_id: str, analysis: AnalystOutput) -> None:
+        with self.connect(write=True) as db:
+            db.execute("UPDATE runs SET analysis = ? WHERE id = ?", (analysis.model_dump_json(), run_id))
 
     def mark_interrupted(self) -> None:
         with self.connect(write=True) as db:
             rows = db.execute("SELECT id FROM runs WHERE status = 'running'").fetchall()
             for row in rows:
-                self._finish(db, row["id"], "interrupted", "The server stopped during research. Saved findings are available.", None)
+                self._finish(db, row["id"], "interrupted", INTERRUPTED, None)
+            for row in db.execute("SELECT id, project_id, kind FROM jobs WHERE status = 'running'").fetchall():
+                self._finish_job(db, row["id"], "interrupted", "The server stopped during this job. Saved evidence is kept.")
+
+    # ---- launch plan revisions ----
+
+    def save_plan(self, project_id: str, run_id: str, source_id: str, trigger: str,
+                  build: Callable[[int, str], tuple[str, dict, str | None, dict]], meta: dict | None = None) -> int:
+        """Append a plan revision. One revision per run or job (`source_id`); earlier revisions are never touched."""
+        job_id = source_id if source_id != run_id else None
+        with self.connect(write=True) as db:
+            row = db.execute("SELECT revision FROM plan_revisions WHERE source_id = ?", (source_id,)).fetchone()
+            if row:
+                return row["revision"]
+            revision = db.execute("SELECT COALESCE(MAX(revision), 0) + 1 FROM plan_revisions WHERE project_id = ?",
+                                  (project_id,)).fetchone()[0]
+            created = now().isoformat()
+            markdown, structure, change_summary, provenance = build(revision, created)
+            db.execute(
+                """INSERT INTO plan_revisions (project_id, revision, source_id, trigger, markdown, structure,
+                change_summary, provenance, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (project_id, revision, source_id, trigger, markdown, json.dumps(structure), change_summary,
+                 json.dumps(provenance), created))
+            self._save_stage(db, source_id, "plan", "", {"revision": revision}, meta)
+            self._event(db, run_id, "plan", f"Launch plan revision {revision} saved.", job_id=job_id,
+                        dedupe=f"{source_id}:plan")
+            return revision
+
+    def list_plans(self, project_id: str) -> list[dict]:
+        with self.connect() as db:
+            return [dict(row) for row in db.execute(
+                """SELECT revision, trigger, source_id, change_summary, created_at, length(markdown) AS markdown_chars
+                FROM plan_revisions WHERE project_id = ? ORDER BY revision DESC""", (project_id,))]
+
+    def get_plan(self, project_id: str, revision: int | None = None) -> dict | None:
+        with self.connect() as db:
+            row = db.execute(
+                """SELECT * FROM plan_revisions WHERE project_id = ? AND (? IS NULL OR revision = ?)
+                ORDER BY revision DESC LIMIT 1""", (project_id, revision, revision)).fetchone()
+            if row is None:
+                return None
+            plan = dict(row)
+            plan.pop("id")
+            return plan | {"structure": _json(row["structure"]), "provenance": _json(row["provenance"])}
+
+    # ---- watcher / upgrader jobs ----
+
+    def create_job(self, project_id: str, kind: str, trigger: str) -> str:
+        job_id = str(uuid4())
+        with self.connect(write=True) as db:
+            self._create_job(db, job_id, project_id, kind, trigger)
+        return job_id
+
+    def _create_job(self, db: sqlite3.Connection, job_id: str, project_id: str, kind: str, trigger: str) -> None:
+        run = db.execute("SELECT id, status FROM runs WHERE project_id = ?", (project_id,)).fetchone()
+        if run["status"] == "running" or db.execute(
+                "SELECT 1 FROM jobs WHERE project_id = ? AND status = 'running'", (project_id,)).fetchone():
+            raise JobInProgress
+        db.execute("INSERT INTO jobs (id, project_id, kind, trigger, status, started_at) VALUES (?, ?, ?, ?, 'running', ?)",
+                   (job_id, project_id, kind, trigger, now().isoformat()))
+        label = "Watcher" if kind == "watch" else "Upgrader"
+        self._event(db, run["id"], "watcher" if kind == "watch" else "upgrader",
+                    f"{label} job started ({trigger}).", job_id=job_id)
+
+    def reopen_job(self, job_id: str) -> None:
+        with self.connect(write=True) as db:
+            job = db.execute("SELECT project_id FROM jobs WHERE id = ?", (job_id,)).fetchone()
+            run = db.execute("SELECT status FROM runs WHERE project_id = ?", (job["project_id"],)).fetchone()
+            if run["status"] == "running" or db.execute(
+                    "SELECT 1 FROM jobs WHERE project_id = ? AND status = 'running'", (job["project_id"],)).fetchone():
+                raise JobInProgress
+            db.execute("UPDATE jobs SET status = 'running', message = NULL, finished_at = NULL WHERE id = ?", (job_id,))
+
+    def _finish_job(self, db: sqlite3.Connection, job_id: str, status: str, message: str,
+                    summary: dict | None = None, revision: int | None = None) -> None:
+        updated = db.execute(
+            """UPDATE jobs SET status = ?, message = ?, summary = COALESCE(?, summary), revision = COALESCE(?, revision),
+            finished_at = ? WHERE id = ? AND status = 'running'""",
+            (status, message, json.dumps(summary) if summary else None, revision, now().isoformat(), job_id))
+        if updated.rowcount:
+            job = db.execute("""SELECT j.kind, r.id AS run_id FROM jobs j JOIN runs r ON r.project_id = j.project_id
+                             WHERE j.id = ?""", (job_id,)).fetchone()
+            self._event(db, job["run_id"], "watcher" if job["kind"] == "watch" else "upgrader", message, job_id=job_id)
+
+    def finish_job(self, job_id: str, status: str, message: str, summary: dict | None = None,
+                   revision: int | None = None) -> None:
+        with self.connect(write=True) as db:
+            self._finish_job(db, job_id, status, message, summary, revision)
+
+    def get_job(self, job_id: str) -> dict | None:
+        with self.connect() as db:
+            row = db.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+            if row is None:
+                return None
+            events = [dict(e) for e in db.execute(
+                "SELECT id, stage, message, at FROM events WHERE job_id = ? ORDER BY id", (job_id,))]
+            return dict(row) | {"summary": _json(row["summary"]), "events": events,
+                                "changes": self._changes(db, "c.job_id = ?", job_id)}
+
+    def list_jobs(self, project_id: str) -> list[dict]:
+        with self.connect() as db:
+            return [dict(row) | {"summary": _json(row["summary"])} for row in db.execute(
+                "SELECT * FROM jobs WHERE project_id = ? ORDER BY started_at DESC, rowid DESC", (project_id,))]
+
+    def _changes(self, db: sqlite3.Connection, where: str, value: str) -> list[dict]:
+        rows = db.execute(
+            f"""SELECT c.id, c.job_id, c.change, c.at, c.before_fact_id, c.after_fact_id, pc.name AS competitor
+            FROM fact_changes c JOIN project_companies pc ON pc.id = c.link_id WHERE {where} ORDER BY c.id""", (value,))
+        changes = []
+        for row in rows:
+            change = dict(row)
+            for side in ("before", "after"):
+                fact_id = change.pop(f"{side}_fact_id")
+                fact = db.execute("SELECT * FROM facts WHERE id = ?", (fact_id,)).fetchone() if fact_id else None
+                change[side] = self._read_fact(fact) if fact else None
+            changes.append(change)
+        return changes
+
+    def evidence_changes(self, project_id: str) -> list[dict]:
+        with self.connect() as db:
+            return self._changes(db, "pc.project_id = ?", project_id)
+
+    # ---- monitoring opt-in and due-time claims ----
+
+    def set_monitor(self, project_id: str, agent: str, enabled: bool, next_due_at: datetime | None) -> None:
+        with self.connect(write=True) as db:
+            db.execute(
+                """INSERT INTO monitors (project_id, agent, enabled, next_due_at, updated_at) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(project_id, agent) DO UPDATE SET enabled = excluded.enabled,
+                next_due_at = excluded.next_due_at, updated_at = excluded.updated_at""",
+                (project_id, agent, int(enabled), next_due_at.isoformat() if next_due_at and enabled else None,
+                 now().isoformat()))
+
+    def get_monitors(self, project_id: str) -> dict:
+        with self.connect() as db:
+            rows = {row["agent"]: row for row in db.execute("SELECT * FROM monitors WHERE project_id = ?", (project_id,))}
+        return {agent: {"enabled": bool(rows[agent]["enabled"]) if agent in rows else False,
+                        "next_due_at": rows[agent]["next_due_at"] if agent in rows else None}
+                for agent in ("watch", "upgrade")}
+
+    def claim_due(self, agent: str, at: datetime, interval: int, mode: str, limit: int) -> list[tuple[str, str | None]]:
+        """Claim due monitors in one transaction: advance the due time from *now* (no catch-up) and create
+        the job. A project that is busy is skipped for this interval. Returns (project_id, job_id or None)."""
+        claimed = []
+        with self.connect(write=True) as db:
+            rows = db.execute(
+                """SELECT m.project_id FROM monitors m JOIN runs r ON r.project_id = m.project_id
+                WHERE m.agent = ? AND m.enabled = 1 AND m.next_due_at <= ? AND r.mode = ?
+                ORDER BY m.next_due_at LIMIT ?""", (agent, at.isoformat(), mode, limit)).fetchall()
+            for row in rows:
+                db.execute("UPDATE monitors SET next_due_at = ? WHERE project_id = ? AND agent = ?",
+                           ((at + timedelta(seconds=interval)).isoformat(), row["project_id"], agent))
+                job_id = str(uuid4())
+                try:
+                    self._create_job(db, job_id, row["project_id"], agent, "schedule")
+                except JobInProgress:
+                    job_id = None
+                claimed.append((row["project_id"], job_id))
+        return claimed
 
     def list_projects(self, limit: int = 25, offset: int = 0) -> list[dict]:
         with self.connect() as db:
@@ -155,22 +521,35 @@ class Store:
             for company in companies:
                 for field in ("discovery", "pin"):
                     company[field] = json.loads(company[field]) if company[field] else None
+                company["notes"] = _json(company["notes"]) or {}
+                # Current evidence only. Superseded facts stay in the database (see evidence_changes).
                 company["facts"] = [
                     self._read_fact(row) for row in db.execute(
-                        "SELECT * FROM facts WHERE link_id = ? ORDER BY id", (company["id"],),
+                        "SELECT * FROM facts WHERE link_id = ? AND superseded_by IS NULL ORDER BY id", (company["id"],),
                     )
                 ]
             events = [dict(row) for row in db.execute(
-                "SELECT id, stage, message, at FROM events WHERE run_id = ? ORDER BY id", (run_id,),
+                "SELECT id, stage, message, at FROM events WHERE run_id = ? AND job_id IS NULL ORDER BY id", (run_id,),
             )]
-            analysis = db.execute("SELECT analysis FROM runs WHERE id = ?", (run_id,)).fetchone()["analysis"]
-            return dict(summary) | {"companies": companies, "events": events, "analysis": json.loads(analysis) if analysis else None}
+            run = db.execute("SELECT analysis, outcome, clarification FROM runs WHERE id = ?", (run_id,)).fetchone()
+            extra = db.execute("SELECT request, brief FROM projects WHERE id = ?", (project_id,)).fetchone()
+            plan = db.execute(
+                """SELECT revision, trigger, change_summary, created_at FROM plan_revisions
+                WHERE project_id = ? ORDER BY revision DESC LIMIT 1""", (project_id,)).fetchone()
+            return dict(summary) | {
+                "companies": companies, "events": events, "analysis": _json(run["analysis"]),
+                # Additive orchestration fields. `status` keeps its five legacy values.
+                "outcome": run["outcome"] or summary["status"], "clarification": _json(run["clarification"]),
+                "request": _json(extra["request"]), "brief": _json(extra["brief"]),
+                "plan": dict(plan) if plan else None,
+            }
 
     @staticmethod
     def _read_fact(row: sqlite3.Row) -> dict:
         return {
             "id": row["id"], "kind": row["kind"], "statement": row["statement"],
             "evidence_note": row["evidence_note"], "observed_date": row["observed_date"],
+            "details": _json(row["details"]), "verified_at": row["verified_at"] or row["created_at"],
             "source": {"url": row["source_url"], "title": row["source_title"],
                        "method": row["source_method"], "retrieved_at": row["retrieved_at"]},
         }

@@ -27,6 +27,19 @@ def create_mcp(store: Store) -> FastMCP:
             raise ValueError("Project not found.")
         return project
 
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False))
+    def list_plan_revisions(project_id: UUID) -> dict[str, Any]:
+        """List the saved launch plan revisions of a project, newest first."""
+        return {"revisions": store.list_plans(str(project_id))}
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False))
+    def get_launch_plan(project_id: UUID, revision: int | None = None) -> dict[str, Any]:
+        """Get a launch plan as Markdown with its revision metadata. Defaults to the latest revision."""
+        plan = store.get_plan(str(project_id), revision)
+        if plan is None:
+            raise ValueError("No launch plan found.")
+        return {key: plan[key] for key in ("project_id", "revision", "trigger", "change_summary", "created_at", "markdown")}
+
     return server
 
 

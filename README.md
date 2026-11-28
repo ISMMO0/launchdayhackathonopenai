@@ -12,7 +12,7 @@ A small market research app: describe a business idea and location, research com
 - Interactive Leaflet map linked to competitor cards; pins require sourced locations.
 - Local read-only MCP tools: `list_projects` and `get_project`.
 - Clearly labeled, key-free demo using a fixed New York museum dataset.
-- Backend/MCP tests and a production frontend build; 15 backend tests passed for the initial MVP.
+- Backend/MCP tests and a production frontend build; 42 backend tests pass after the orchestration upgrade.
 
 **Current limit:** live OpenAI research has not yet been verified end to end with a real API key. Demo results are fixtures, not fresh research. Payments, scheduled monitoring, and multi-user accounts are not implemented.
 
@@ -36,3 +36,15 @@ Open [localhost:8000](http://127.0.0.1:8000). Use `PORT=8017 ./run-demo` if anot
 ## Event
 
 Built for the [Launch Day Hackathon](https://luma.com/fg1lny5k) in Paris.
+
+## Orchestration upgrade (backend)
+
+The backend now runs an explicit LangGraph workflow (Qualifier → Scout → parallel Researchers → Analyst → Strategist → Planner) and saves a detailed launch-plan Markdown as a downloadable revision. Watcher and Upgrader jobs refresh evidence through the API or CLI; scheduling is off by default and opt-in per project.
+
+```sh
+curl -s -X POST localhost:8000/api/projects -H 'content-type: application/json' \
+  -d '{"idea": "I want to open a coffee shop", "location": "Lyon"}'
+curl -s localhost:8000/api/projects/$ID/plan.md -o launch-plan.md
+```
+
+See [docs/ORCHESTRATION.md](docs/ORCHESTRATION.md) for the workflow diagram, routes, skill map, change-detection rules, scheduling, the PostgreSQL/Aiven checkpoint setting, and what is and is not tested. The UI does not use the new routes yet. Live OpenAI research and PostgreSQL checkpoints are untested without credentials.
