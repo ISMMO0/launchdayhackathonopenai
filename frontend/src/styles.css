@@ -511,6 +511,8 @@ button.bar-value:hover { color: var(--saffron); }
   background: #fff; object-fit: contain; color: #000; font-size: 14px; font-weight: 700;
 }
 span.logo-mark { background: linear-gradient(135deg, var(--iris), #15846e); color: #fff; padding: 0; }
+.logo-initials { font-weight: 700; letter-spacing: -0.02em; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); }
+.constellation-hero .logo-initials { font-size: 16px; }
 .project-request { margin-top: 14px; color: var(--ash); font-size: 15px; }
 
 /* Project page: the two main features */

@@ -35,10 +35,25 @@ function logo(domain: string) {
   return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`
 }
 
+const MONOGRAMS = [['#8052ff', '#3b1d9e'], ['#ffb829', '#b4570b'], ['#2ed3b7', '#0f6f5f'], ['#e255c9', '#7c1f6c'], ['#4c8dff', '#1b3f99']]
+
+function initials(name: string) {
+  const words = name.replace(/\(.*?\)/g, '').match(/[\p{L}\p{N}]+/gu) ?? []
+  const [first = '?', second] = words
+  return (second ? first.slice(0, 1) + second.slice(0, 1) : first.slice(0, 2)).toUpperCase()
+}
+
+/** Company favicon; Google answers unknown sites with a 16px globe, so anything that small becomes an initials badge. */
 function Logo({ domain, name }: { domain: string; name: string }) {
   const [failed, setFailed] = useState(false)
-  return failed ? <span className="logo-mark" aria-hidden="true">{name.trim()[0]?.toUpperCase()}</span>
-    : <img className="logo-mark" src={logo(domain)} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+  if (failed) {
+    let hash = 0
+    for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) | 0
+    const [from, to] = MONOGRAMS[Math.abs(hash) % MONOGRAMS.length]
+    return <span className="logo-mark logo-initials" aria-hidden="true" style={{ background: `linear-gradient(135deg, ${from}, ${to})` }}>{initials(name)}</span>
+  }
+  return <img className="logo-mark" src={logo(domain)} alt="" loading="lazy" referrerPolicy="no-referrer"
+    onError={() => setFailed(true)} onLoad={event => { if (event.currentTarget.naturalWidth <= 16) setFailed(true) }} />
 }
 
 /** "A hands-on design workshop gallery" + "New York City" → "Launching a hands-on design workshop gallery in New York City". */
