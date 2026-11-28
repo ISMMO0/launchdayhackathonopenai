@@ -42,7 +42,7 @@ Opening a finished report with saved findings starts a website build. Fieldwork 
 
 For live reports, set `CODEX_API_KEY` in the ignored `backend/.env` or the server environment, then restart Fieldwork in live mode. Use a Platform application key with `api.agents.read`, `api.agents.write`, and `api.responses.write` access. `CODEX_MODEL` selects the model for this step. `OPENAI_API_KEY` powers Scout, Researchers and Analyst independently. [Agents API quickstart](https://developers.openai.com/api/docs/guides/agents-api/quickstart)
 
-Fieldwork sends the business idea, location, findings and analysis to a managed Codex session. It validates the structured website copy and renders it in a built-in React layout. The preview signup is simulated.
+Fieldwork sends the business idea, location, findings and analysis to a managed Codex session. New builds include a hero, project overview, benefits, pilot offer, steps, FAQ and signup section. Fieldwork validates the structured copy and renders it in a built-in React layout. Previously saved previews still open. The preview signup is simulated.
 
 ## Connect a local MCP client
 

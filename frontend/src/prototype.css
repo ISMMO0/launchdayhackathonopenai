@@ -134,7 +134,7 @@
   --site-surface: #fff7ee;
 }
 
-.site-nav, .site-hero, .site-offer { padding-inline: clamp(21px, 7cqi, 76px); }
+.site-nav, .site-hero, .site-offer, .site-section { padding-inline: clamp(21px, 7cqi, 76px); }
 .site-nav {
   display: flex;
   align-items: center;
@@ -156,11 +156,13 @@
   color: var(--site-ink);
   font-size: 13px;
   font-weight: 750;
+  text-align: start;
+  overflow-wrap: anywhere;
 }
 
 .site-hero { padding-block: clamp(33px, 9cqi, 82px); }
 .site-location { font-size: 12px; font-weight: 750; letter-spacing: .13em; text-transform: uppercase; overflow-wrap: anywhere; }
-.site-hero h2, .site-offer h3 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; letter-spacing: -.047em; }
+.site-hero h2, .site-offer h3, .site-section h3 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; letter-spacing: -.047em; }
 .site-hero h2 { max-width: 14ch; margin-top: 12px; font-size: clamp(39px, 9cqi, 99px); line-height: .99; text-wrap: balance; }
 .site-description { max-width: 49ch; margin-top: 19px; font-size: clamp(15px, 2.05cqi, 19px); line-height: 1.5; overflow-wrap: anywhere; }
 .site-action {
@@ -191,15 +193,43 @@
   border-top: 1px solid var(--site-line);
 }
 
-.site-offer h3 { font-size: clamp(25px, 4.4cqi, 49px); line-height: 1.07; }
-.site-offer p { margin-top: 8px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.site-offer h3, .site-section h3 { font-size: clamp(25px, 4.4cqi, 49px); line-height: 1.07; }
+.site-offer p, .site-section p { margin-top: 8px; font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+.site-section {
+  padding-block: clamp(27px, 6cqi, 64px);
+  border-top: 1px solid var(--site-line);
+}
+.site-overview, .site-faq, .site-signup { background: var(--site-surface); }
+.site-overview p { max-width: 59ch; margin-top: 15px; font-size: clamp(16px, 2.1cqi, 20px); }
+.site-pilot { align-items: end; }
+.site-pilot .site-action { justify-self: end; }
+.site-benefits, .site-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(14px, 3cqi, 32px);
+  margin-top: 23px;
+}
+.site-benefits { list-style: none; }
+.site-benefits li, .site-steps li { padding-top: 12px; border-top: 1px solid var(--site-line); }
+.site-steps { list-style: none; counter-reset: landing-step; }
+.site-steps li { counter-increment: landing-step; }
+.site-steps li::before { content: counter(landing-step, decimal-leading-zero); color: var(--site-accent); font-size: 13px; font-weight: 800; }
+.site-steps li > div { margin-top: 7px; }
+.site-section h4 { margin: 0; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.site-faq > div { margin-top: 21px; }
+.site-faq details { border-top: 1px solid var(--site-line); padding-block: 13px; }
+.site-faq details:last-child { border-bottom: 1px solid var(--site-line); }
+.site-faq summary { cursor: pointer; font-weight: 750; overflow-wrap: anywhere; }
+.site-faq summary::marker { color: var(--site-accent); }
+.site-faq details p { max-width: 60ch; padding-inline-start: 17px; }
 .site-form { display: grid; gap: 7px; }
 .site-form label { font-size: 13px; font-weight: 750; }
 .site-form input { width: 100%; padding: 10px; border: 1px solid var(--site-line); border-radius: 5px; color: inherit; background: #fff; }
 .site-form p { margin-top: 0; font-size: 12px; }
 
 @container (max-width: 560px) {
-  .site-offer { grid-template-columns: minmax(0, 1fr); }
+  .site-offer, .site-benefits, .site-steps { grid-template-columns: minmax(0, 1fr); }
+  .site-pilot .site-action { justify-self: start; }
 }
 
 @media (max-width: 850px) {

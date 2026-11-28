@@ -20,7 +20,7 @@ from launchday.live import LiveResearch, response_sources, sourced_facts
 from launchday.main import create_app
 from launchday.models import Address, Candidate, Fact, Finding, ProjectInput, ResearchOutput, Source, normalized_domain, web_url
 from launchday.pipeline import run_project
-from launchday.prototype import PrototypeSite
+from launchday.prototype import LandingDetails, LandingItem, LandingSection, PrototypeSite
 from launchday.store import RunInProgress, Store
 
 PROJECT = {"idea": "A hands-on design workshop gallery", "location": "New York City"}
@@ -141,10 +141,13 @@ def test_prototype_starts_once_and_survives_restart(tmp_path, monkeypatch, mode)
         assert report["id"] == project_id
         assert report["companies"][0]["facts"][0]["statement"] == "Design classes."
         assert await asyncio.to_thread(release.wait, 5)
+        detail = LandingItem(title="Intro workshop", description="Try a hands-on class.")
+        section = LandingSection(title="The pilot", items=[detail, detail, detail])
         return PrototypeSite(
             name="Design Room", theme="pine", headline="Learn by making.",
             description="Join a local design workshop.", offer_title="Intro workshop",
             offer_description="Try a hands-on class.", action_label="Join the list",
+            landing=LandingDetails(overview=detail, benefits=section, steps=section, faq=section, signup=detail),
         )
 
     builder = AsyncMock(side_effect=build)
@@ -178,6 +181,7 @@ def test_prototype_starts_once_and_survives_restart(tmp_path, monkeypatch, mode)
             time.sleep(0.05)
         assert prototype["status"] == "ready"
         assert prototype["site"]["name"] == "Design Room"
+        assert prototype["site"]["landing"]["overview"]["title"] == "Intro workshop"
     with TestClient(create_app(settings)) as client:
         assert client.get(url).json()["prototype"] == prototype
         assert client.post(url + "/prototype").json() == prototype

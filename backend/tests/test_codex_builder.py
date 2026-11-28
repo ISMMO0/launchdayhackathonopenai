@@ -6,6 +6,8 @@ import pytest
 from launchday.codex_builder import CodexBuilder
 
 PROJECT = {"idea": "Design workshops", "location": "Paris", "analysis": None, "companies": []}
+DETAIL = {"title": "Workshop details", "description": "Try one design exercise with guided support."}
+SECTION = {"title": "The pilot", "items": [DETAIL, DETAIL, DETAIL]}
 SITE = {
     "name": "Design Room",
     "theme": "pine",
@@ -14,6 +16,7 @@ SITE = {
     "offer_title": "Intro workshop",
     "offer_description": "Try a hands-on class.",
     "action_label": "Join the list",
+    "landing": {"overview": DETAIL, "benefits": SECTION, "steps": SECTION, "faq": SECTION, "signup": DETAIL},
 }
 
 
@@ -41,9 +44,11 @@ async def test_codex_session_returns_only_completed_output_and_cleans_up(outcome
         assert body["stream"] is True
         assert json.loads(body["input"]) == {"idea": PROJECT["idea"], "location": "Paris", "analysis": None, "competitors": []}
         assert body["agent"]["model"] == "test-codex-model"
+        assert "Write natural customer copy." in body["agent"]["instructions"]
         schema = body["agent"]["text"]["format"]["schema"]
         assert schema["additionalProperties"] is False
         assert set(schema["required"]) == SITE.keys()
+        assert set(schema["$defs"]["LandingDetails"]["required"]) == SITE["landing"].keys()
         events = [{"type": "agent.session.created", "session": {"id": "build_session"}}]
         if outcome != "saved-output":
             events.append({"type": "agent.session.turn.output_text.done", "turn_id": "turn_1", "text": json.dumps(SITE)})
