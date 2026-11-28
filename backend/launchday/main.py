@@ -17,6 +17,8 @@ from typing_extensions import Annotated
 from .chat import DemoChat, LiveChat, add_to_plan, respond
 from .billing import BillingService, public_plans
 from .codex_builder import CodexBuilder
+from .website_design import WebsiteDesigner
+from .website_artifact import archive
 from .prototype import demo_prototype
 from .config import FRONTEND_DIST, STAGE_BUDGETS, Settings
 from .demo import DemoResearch
@@ -102,6 +104,7 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
         app.state.chat = chat or (DemoChat() if settings.research_mode == "demo" else None)
         client = None
         codex_client = None
+        design_client = None
         if research is not None:
             pass
         elif settings.research_mode == "demo":
@@ -121,7 +124,11 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
                 },
                 timeout=httpx.Timeout(65, connect=10),
             )
-            app.state.codex_builder = CodexBuilder(codex_client, settings.codex_model)
+            design_client = AsyncOpenAI(
+                api_key=(settings.openai_api_key.get_secret_value().strip()
+                         or settings.codex_api_key.get_secret_value().strip()), max_retries=0, timeout=45)
+            app.state.codex_builder = CodexBuilder(codex_client, settings.codex_model,
+                WebsiteDesigner(design_client, settings.openai_website_design_model))
         if settings.scheduler_enabled and app.state.research is not None:
             tasks.add(asyncio.create_task(scheduler(store, app.state.research, settings, runner=run_scheduled)))
         try:
@@ -135,6 +142,8 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
                 await client.close()
             if codex_client:
                 await codex_client.aclose()
+            if design_client:
+                await design_client.close()
 
     app = FastAPI(title="Launch Day Research", lifespan=lifespan)
 
@@ -229,8 +238,18 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
         spawn(project["run_id"], run_project(store, research, project["id"], project["run_id"],
                                              checkpoints=settings.checkpoints, cancelled=cancelled))
 
+    @app.get("/api/projects/{project_id}/prototype.zip")
+    def download_prototype(project_id: UUID):
+        project_or_404(project_id)
+        prototype = store.get_prototype(str(project_id))
+        if not prototype or prototype['status'] != 'ready' or not prototype['site'].get('artifact'):
+            raise HTTPException(404, "No source archive is available for this prototype.")
+        return Response(archive(prototype['site']), media_type='application/zip',
+                        headers={'Content-Disposition': 'attachment; filename="fieldwork-website.zip"',
+                                 'X-Content-Type-Options': 'nosniff'})
+
     @app.post("/api/projects/{project_id}/prototype", status_code=202)
-    async def create_prototype(project_id: UUID):
+    async def create_prototype(project_id: UUID, regenerate: bool = Query(False)):
         key = str(project_id)
         project = store.get_project(key)
         if project is None:
@@ -238,7 +257,7 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
         if project["mode"] != settings.research_mode:
             raise HTTPException(409, "The project mode does not match the server mode.")
         existing = store.get_prototype(key)
-        if existing and existing["status"] != "failed":
+        if existing and (existing["status"] == "building" or (existing["status"] == "ready" and not regenerate)):
             return existing
         if project["status"] not in {"complete", "partial"} or not any(company["facts"] for company in project["companies"]):
             raise HTTPException(409, "The prototype needs a finished research report with saved findings.")
@@ -249,16 +268,21 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
             build = codex_builder.build
         else:
             raise HTTPException(503, "Live prototype generation requires live mode and CODEX_API_KEY.")
-        if store.start_prototype(key):
+        if store.start_prototype(key, replace=regenerate):
             async def run_prototype():
                 try:
-                    site = await asyncio.wait_for(build(project), timeout=75)
+                    plan = store.get_plan(key)
+                    context = project | {
+                        'launch_plan': {'markdown': plan['markdown'][:30000], 'structure': plan['structure']} if plan else None,
+                        'saved_web_notes': store.knowledge(key)[-20:],
+                    }
+                    site = await asyncio.wait_for(build(context), timeout=180)
                 except httpx.HTTPStatusError as error:
                     logger.warning("Codex build returned HTTP %d", error.response.status_code)
-                    store.finish_prototype(key, None)
+                    store.finish_prototype(key, existing["site"] if existing and existing["status"] == "ready" else None)
                 except Exception as error:
                     logger.warning("Prototype build failed (%s)", type(error).__name__)
-                    store.finish_prototype(key, None)
+                    store.finish_prototype(key, existing["site"] if existing and existing["status"] == "ready" else None)
                 else:
                     store.finish_prototype(key, site)
 

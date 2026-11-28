@@ -15,6 +15,8 @@ A small market research app: describe a business idea and location, research com
 - Persisted launch-plan Markdown revisions and downloadable plans.
 - A project chat at the bottom of each project page: it answers from that project's saved findings, plan and saved web notes with source links, runs one bounded web search only when they cannot answer, and can add a sourced answer to the plan as a new revision.
 - Dark research workspace, project library, and a landing-page prototype preview.
+- Design-guided live website generation: bounded reference research → business-specific art direction → Codex source generation using versioned Markdown design skills.
+- Standalone landing-page source with an isolated preview and downloadable ZIP containing the website, design brief and skill snapshot. Existing prototypes remain readable; Rebuild website opts into the new workflow.
 - Watcher/Upgrader refresh jobs; optional scheduled monitoring is off by default.
 - Backend/MCP tests and a production frontend build.
 - Mollie monthly plan cards with a local test checkout path.

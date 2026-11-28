@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     openai_qualifier_model: str = "gpt-5.4-mini"
     openai_strategist_model: str = "gpt-5.4-mini"
     openai_planner_model: str = "gpt-5.4-mini"
+    openai_website_design_model: str = "gpt-5.4-mini"
     openai_chat_model: str = "gpt-5.4-mini"
     chat_cache_ttl_seconds: int = Field(86400, ge=0, le=7 * 86400)
     # LangGraph checkpoints. Empty: a SQLite file beside the research database. A postgresql:// URL

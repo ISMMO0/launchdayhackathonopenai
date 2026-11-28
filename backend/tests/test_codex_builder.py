@@ -1,4 +1,6 @@
 import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -16,6 +18,9 @@ SITE = {
     "offer_title": "Intro workshop",
     "offer_description": "Try a hands-on class.",
     "action_label": "Join the list",
+    "source": {"language": "en", "body_html": '<main id="main"><h1>Learn by making</h1><a href="#offer">Explore</a><section id="offer">A pilot</section></main>',
+               "css": 'body { margin: 0; color: #111; background: #fff; }', "javascript": '',
+               "review": 'Checked section anchors and copy; no browser execution performed.'},
     "landing": {"overview": DETAIL, "benefits": SECTION, "steps": SECTION, "faq": SECTION, "signup": DETAIL},
 }
 
@@ -42,9 +47,12 @@ async def test_codex_session_returns_only_completed_output_and_cleans_up(outcome
         assert request.headers["accept"] == "text/event-stream"
         assert body["environment"] == {"type": "none"}
         assert body["stream"] is True
-        assert json.loads(body["input"]) == {"idea": PROJECT["idea"], "location": "Paris", "analysis": None, "competitors": []}
+        assert json.loads(body["input"])["business"]["idea"] == PROJECT["idea"]
+        assert json.loads(body["input"])["design_brief"]["art_direction"] == "Editorial workshop"
         assert body["agent"]["model"] == "test-codex-model"
-        assert "Write natural customer copy." in body["agent"]["instructions"]
+        assert "# Business-specific website generation" in body["agent"]["instructions"]
+        assert "# Redesign principles" in body["agent"]["instructions"]
+        assert "# UI/UX implementation principles" in body["agent"]["instructions"]
         schema = body["agent"]["text"]["format"]["schema"]
         assert schema["additionalProperties"] is False
         assert set(schema["required"]) == SITE.keys()
@@ -61,9 +69,15 @@ async def test_codex_session_returns_only_completed_output_and_cleans_up(outcome
         )
 
     async with httpx.AsyncClient(base_url="https://api.openai.com/v1", transport=httpx.MockTransport(handle)) as client:
-        builder = CodexBuilder(client, "test-codex-model")
+        designer = SimpleNamespace(prepare=AsyncMock(return_value={"art_direction": "Editorial workshop", "references": []}))
+        builder = CodexBuilder(client, "test-codex-model", designer)
         if outcome in {"completed", "saved-output"}:
-            assert (await builder.build(PROJECT)).model_dump() == SITE
+            site = (await builder.build(PROJECT)).model_dump()
+            assert {k: site[k] for k in SITE if k != 'source'} == {k: v for k, v in SITE.items() if k != 'source'}
+            assert site['artifact']['document'].startswith('<!doctype html>')
+            assert site['artifact']['design_brief']['art_direction'] == 'Editorial workshop'
+            assert len(site['artifact']['skills_sha256']) == 64
+            designer.prepare.assert_awaited_once()
         else:
             with pytest.raises(ValueError, match="completed website prototype"):
                 await builder.build(PROJECT)

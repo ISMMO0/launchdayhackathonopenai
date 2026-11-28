@@ -269,3 +269,13 @@
 .report-pane .facts { grid-template-columns: minmax(0, 1fr); margin-left: 0; gap: 20px; }
 .report-pane .competitor-heading { grid-template-columns: 28px minmax(0, 1fr); gap: 10px; }
 .report-pane .competitor-heading > :last-child { grid-column: 2; }
+
+/* Generated source runs in an opaque-origin iframe, never in the host document. */
+.generated-website { padding: 1rem; }
+.generated-website-note { color: var(--muted); font-size: .875rem; }
+.generated-website iframe { display: block; width: 100%; height: 720px; border: 1px solid var(--border); border-radius: 12px; margin: 1rem 0; background: #fff; }
+.generated-website details { padding: 1rem 0; overflow-wrap: anywhere; }
+.generated-website summary { cursor: pointer; }
+@media (max-width: 600px) { .generated-website { padding: .5rem; } .generated-website iframe { height: 640px; } }
+
+.prototype-ready-actions { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }

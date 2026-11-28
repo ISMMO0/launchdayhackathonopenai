@@ -98,6 +98,13 @@ interface LandingSection {
 }
 
 export interface PrototypeSite {
+  artifact?: {
+    format: string
+    document: string
+    design_brief: { art_direction?: string; references?: { url: string; observation: string; method?: string }[] }
+    skills_sha256: string
+    review: string
+  } | null
   name: string
   theme: 'plum' | 'pine' | 'terracotta'
   headline: string

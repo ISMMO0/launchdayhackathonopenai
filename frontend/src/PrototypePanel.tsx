@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ArrowDownRight, ArrowRight, LoaderCircle, PanelsTopLeft } from 'lucide-react'
+import { ArrowDownRight, ArrowRight, Download, LoaderCircle, PanelsTopLeft } from 'lucide-react'
 import { api, readableError } from './api'
 import type { Config, Project, Prototype, PrototypeSite } from './api'
 import { CodexMark } from './ui'
@@ -25,7 +25,7 @@ export function usePrototype(project: Project, config: Config) {
     let timer: ReturnType<typeof setTimeout> | undefined
     const read = async (start = false) => {
       try {
-        const generate = () => api<Prototype>(path + '/prototype', { method: 'POST', signal })
+        const generate = () => api<Prototype>(path + '/prototype?regenerate=true', { method: 'POST', signal })
         let next = start ? await generate() : (await api<Project>(path, { signal })).prototype
         if (signal.aborted) return
         setPreview(next)
@@ -56,9 +56,30 @@ export function PrototypePanel({ project, state }: { project: Project; state: Pr
     <section className="prototype-pane" aria-label="Website preview">
       <div className="prototype-toolbar">
         <span><PanelsTopLeft size={17} aria-hidden="true" />MVP website</span>
-        {preview?.status === 'ready' && <span className="prototype-ready" role="status">Ready</span>}
+        {preview?.status === 'ready' && <div className="prototype-ready-actions">
+          <span className="prototype-ready" role="status">Ready</span>
+          <button className="secondary" disabled={!canBuild || building} onClick={generate}>Rebuild website</button>
+        </div>}
       </div>
-      {preview?.status === 'ready' ? <SitePreview site={preview.site} location={project.location} /> : (
+      {preview?.status === 'ready' ? preview.site.artifact ? (
+        <div className="generated-website">
+          <p className="generated-website-note">Generated landing page · interactions are local demonstrations.</p>
+          <a className="ghost-link" href={'/api/projects/' + encodeURIComponent(project.id) + '/prototype.zip'}>
+            <Download size={16} aria-hidden="true" />Download website (.zip)
+          </a>
+          <iframe title={preview.site.name + ' — generated website'} sandbox="allow-scripts allow-forms"
+            referrerPolicy="no-referrer" srcDoc={preview.site.artifact.document} />
+          <details><summary>Design direction and references</summary>
+            <p>{preview.site.artifact.design_brief.art_direction}</p>
+            <ul>{preview.site.artifact.design_brief.references?.map(reference => (
+              <li key={reference.url}><a href={reference.url} target="_blank" rel="noopener noreferrer">{reference.url}</a>
+                <p>{reference.observation}</p><small>{reference.method === 'web_open' ? 'Page opened' : 'Search reference'} · visual appearance not independently verified</small>
+              </li>
+            ))}</ul>
+            <p>Generator self-review, not a browser test: {preview.site.artifact.review}</p>
+          </details>
+        </div>
+      ) : <SitePreview site={preview.site} location={project.location} /> : (
         <div className="prototype-placeholder">
           {building ? <CodexSession project={project} /> : <div className="build-icon"><CodexMark size={30} /></div>}
           {building ? null : failure ? (
@@ -70,7 +91,7 @@ export function PrototypePanel({ project, state }: { project: Project; state: Pr
           ) : reportReady && canBuild ? (
             <div className="build-status">
               <h2>Turn this research into an MVP website</h2>
-              <p>{project.mode === 'demo' ? 'Demo mode builds a saved example page. In live mode, Codex writes it from your findings and market gap.' : 'Codex writes a landing page from your sourced findings and market gap, ready to test demand.'}</p>
+              <p>{project.mode === 'demo' ? 'Demo mode builds a saved example page. In live mode, Codex writes it from your findings and market gap.' : 'Research references, define a design direction, then generate a standalone landing page from your saved findings and plan.'}</p>
               <button className="primary" onClick={generate}>
                 Generate MVP website<ArrowRight size={17} aria-hidden="true" />
               </button>
@@ -87,7 +108,7 @@ export function PrototypePanel({ project, state }: { project: Project; state: Pr
   )
 }
 
-const SECTIONS = ['Hero', 'Overview', 'Benefits', 'Offer', 'Steps', 'FAQ', 'Signup']
+const SECTIONS = ['Reference research', 'Art direction', 'Source generation', 'Validation']
 
 /** What the build actually sends and asks for (see backend `codex_builder.py`); no invented progress. */
 function CodexSession({ project }: { project: Project }) {
@@ -97,8 +118,8 @@ function CodexSession({ project }: { project: Project }) {
     <div className="codex-session" role="status">
       <div className="codex-head">
         <CodexMark size={26} />
-        <div><strong>{live ? 'Codex is writing your landing page' : 'Building the demo landing page'}</strong>
-          <span>{live ? 'Agent session · structured output' : 'Saved demo template · in live mode Codex writes this'}</span></div>
+        <div><strong>{live ? 'Researching and building your landing page' : 'Building the demo landing page'}</strong>
+          <span>{live ? 'Design brief → Codex source → validation' : 'Saved demo template · in live mode Codex writes this'}</span></div>
         <LoaderCircle size={18} className="spin" aria-hidden="true" />
       </div>
       <div className="codex-block">
@@ -111,7 +132,7 @@ function CodexSession({ project }: { project: Project }) {
         </ul>
       </div>
       <div className="codex-block">
-        <span className="codex-label">Writing</span>
+        <span className="codex-label">Workflow</span>
         <ul className="codex-sections">{SECTIONS.map(section => <li key={section}>{section}</li>)}</ul>
       </div>
       <p className="codex-rule">No invented prices, schedules, testimonials or traction. Unknown terms stay labelled as undecided.</p>
