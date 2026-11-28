@@ -43,7 +43,10 @@ def next_month(value: date) -> date:
 class MollieGateway:
     def __init__(self, settings: Settings):
         self.api_key = settings.mollie_api_key.get_secret_value().strip()
-        self.base_url = settings.public_app_url.rstrip("/")
+        self.local_test_mode = settings.mollie_local_test_mode and self.api_key.startswith("test_")
+        self.base_url = settings.public_app_url.strip().rstrip("/")
+        if self.local_test_mode and not self.base_url:
+            self.base_url = "http://127.0.0.1:8000"
 
     async def request(self, method: str, path: str, payload: dict | None = None,
                       idempotency_key: str | None = None) -> dict:
@@ -61,28 +64,35 @@ class MollieGateway:
                                   idempotency_key=str(uuid4()))
 
     async def create_first_payment(self, customer_id: str, checkout_id: str, plan: Plan) -> dict:
-        return await self.request("POST", "/payments", {
+        payload = {
             "amount": {"currency": "EUR", "value": plan.amount},
             "description": f"Fieldwork {plan.name} — first month",
             "customerId": customer_id,
             "sequenceType": "first",
             "redirectUrl": self.base_url + "/#/billing",
-            "webhookUrl": self.base_url + "/api/billing/webhook",
             "metadata": {"checkout_id": checkout_id, "plan_id": plan.key},
-        }, idempotency_key=checkout_id)
+        }
+        if not self.local_test_mode:
+            payload["webhookUrl"] = self.base_url + "/api/billing/webhook"
+        return await self.request("POST", "/payments", payload, idempotency_key=checkout_id)
 
     async def get_payment(self, payment_id: str) -> dict:
         return await self.request("GET", "/payments/" + quote(payment_id, safe=""))
 
     async def create_subscription(self, customer_id: str, checkout_id: str, plan: Plan) -> dict:
-        return await self.request("POST", f"/customers/{quote(customer_id, safe='')}/subscriptions", {
+        payload = {
             "amount": {"currency": "EUR", "value": plan.amount},
             "interval": "1 month",
             "startDate": next_month(date.today()).isoformat(),
             "description": f"Fieldwork {plan.name} monthly",
-            "webhookUrl": self.base_url + "/api/billing/webhook",
             "metadata": {"checkout_id": checkout_id, "plan_id": plan.key},
-        }, idempotency_key=checkout_id)
+        }
+        if not self.local_test_mode:
+            payload["webhookUrl"] = self.base_url + "/api/billing/webhook"
+        return await self.request(
+            "POST", f"/customers/{quote(customer_id, safe='')}/subscriptions", payload,
+            idempotency_key=checkout_id,
+        )
 
 
 class BillingService:
