@@ -23,10 +23,14 @@ class Settings(BaseSettings):
     map_tile_attribution: str = '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>'
     mollie_api_key: SecretStr = SecretStr("")
     public_app_url: str = ""
+    mollie_local_test_mode: bool = False
 
     @property
     def billing_configured(self) -> bool:
-        return bool(self.mollie_api_key.get_secret_value().strip() and self.public_app_url.strip())
+        api_key = self.mollie_api_key.get_secret_value().strip()
+        if self.mollie_local_test_mode:
+            return api_key.startswith("test_")
+        return bool(api_key and self.public_app_url.strip())
 
     @property
     def live_configured(self) -> bool:
