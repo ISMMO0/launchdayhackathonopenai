@@ -1,0 +1,21 @@
+[project]
+name = "launchday-research"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.121,<1",
+    "httpx>=0.28,<1",
+    "mcp>=1.23,<2",
+    "openai>=2.8,<3",
+    "pydantic-settings>=2.11,<3",
+    "tldextract>=5.3,<6",
+    "uvicorn>=0.38,<1",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.4,<10", "pytest-asyncio>=1.2,<2"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]

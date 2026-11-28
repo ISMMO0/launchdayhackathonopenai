@@ -4,7 +4,7 @@ Project workspace for the Launch Day Hackathon in Paris.
 
 ## Status
 
-Initial project setup. Application code and setup instructions will be added as development progresses.
+Fieldwork is the initial market research MVP. See [MVP setup and usage](MVP.md) to run the demo, configure live research, or connect a local MCP client.
 
 ## Event
 
