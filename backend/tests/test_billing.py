@@ -16,7 +16,7 @@ def settings(tmp_path, **overrides):
 def test_disabled_billing_preserves_chat(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
         assert client.get("/api/billing/plans").json()["configured"] is False
-        assert client.post("/api/billing/checkout", json={"email": "a@example.org", "plan_id": "solo"}).status_code == 503
+        assert client.post("/api/billing/checkout", json={"email": "a@example.org", "plan_id": "starter"}).status_code == 503
         assert client.post("/api/billing/webhook", data={"id": "tr_example"}).status_code == 503
         routes = client.get("/openapi.json").json()["paths"]
         assert "/api/projects/{project_id}/chat" in routes
@@ -42,7 +42,7 @@ def test_local_test_gateway(tmp_path):
     assert config.billing_configured
     gateway = MollieGateway(config)
     gateway.request = AsyncMock(return_value={"id": "tr_example"})
-    asyncio.run(gateway.create_first_payment("c_example", "checkout-example", PLANS["solo"]))
+    asyncio.run(gateway.create_first_payment("c_example", "checkout-example", PLANS["starter"]))
     payload = gateway.request.call_args.args[2]
     assert payload["sequenceType"] == "first"
     assert payload["redirectUrl"].startswith("http://127.0.0.1:8000/")
@@ -59,7 +59,7 @@ def test_verified_first_payment_and_duplicate(tmp_path):
     service.gateway.create_first_payment = AsyncMock(return_value={
         "id": "tr_example", "_links": {"checkout": {"href": "https://example.org/checkout"}}})
     service.gateway.create_subscription = AsyncMock(return_value={"id": "sub_example"})
-    assert asyncio.run(service.checkout("a@example.org", "solo")) == "https://example.org/checkout"
+    assert asyncio.run(service.checkout("a@example.org", "starter")) == "https://example.org/checkout"
     with store.connect() as db:
         checkout = dict(db.execute("SELECT * FROM billing_checkouts").fetchone())
     payment = {"sequenceType": "first", "customerId": "c_example", "status": "paid",
@@ -67,7 +67,7 @@ def test_verified_first_payment_and_duplicate(tmp_path):
     service.gateway.get_payment = AsyncMock(return_value=payment)
     asyncio.run(service.handle_webhook("tr_example"))
     service.gateway.create_subscription.assert_not_awaited()
-    payment["amount"]["value"] = "19.00"
+    payment["amount"]["value"] = "9.00"
     asyncio.run(service.handle_webhook("tr_example"))
     asyncio.run(service.handle_webhook("tr_example"))
     service.gateway.create_subscription.assert_awaited_once()
