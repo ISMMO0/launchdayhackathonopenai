@@ -78,9 +78,10 @@ export function PrototypePanel({ project, config }: { project: Project; config: 
 }
 
 function SitePreview({ site, location }: { site: PrototypeSite; location: string }) {
-  const signup = useRef<HTMLFormElement>(null)
+  const email = useRef<HTMLInputElement>(null)
   const offer = useRef<HTMLElement>(null)
   const [submitted, setSubmitted] = useState(false)
+  const landing = site.landing
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -88,32 +89,80 @@ function SitePreview({ site, location }: { site: PrototypeSite; location: string
     setSubmitted(true)
   }
 
+  const signupForm = (
+    <form className="site-form" onSubmit={submit}>
+      <label htmlFor="preview-email">Email</label>
+      <input ref={email} id="preview-email" type="email" placeholder="you@example.com" required onChange={() => setSubmitted(false)} />
+      <button className="site-action" type="submit">{site.action_label}</button>
+      <p role="status">{submitted ? 'Signup tested. Your email was not saved.' : 'Preview only. Email addresses are not collected.'}</p>
+    </form>
+  )
+
   return (
     <div className={'preview-site theme-' + site.theme}>
       <div className="site-nav">
         <strong>{site.name}</strong>
-        <button onClick={() => offer.current?.scrollIntoView({ block: 'start' })}>The offer <ArrowDownRight size={15} aria-hidden="true" /></button>
+        <button onClick={() => offer.current?.scrollIntoView({ block: 'start' })}>
+          {landing ? site.offer_title : 'The offer'}<ArrowDownRight size={15} aria-hidden="true" />
+        </button>
       </div>
       <div className="site-hero">
         <p className="site-location">{location}</p>
         <h2>{site.headline}</h2>
         <p className="site-description">{site.description}</p>
-        <button className="site-action" onClick={() => signup.current?.querySelector('input')?.focus()}>
+        <button className="site-action" onClick={() => email.current?.focus()}>
           {site.action_label}<ArrowRight size={17} aria-hidden="true" />
         </button>
       </div>
-      <section className="site-offer" ref={offer}>
+      {landing && (
+        <>
+          <section className="site-section site-overview">
+            <h3>{landing.overview.title}</h3>
+            <p>{landing.overview.description}</p>
+          </section>
+          <section className="site-section">
+            <h3>{landing.benefits.title}</h3>
+            <ul className="site-benefits">
+              {landing.benefits.items.map((item, index) => (
+                <li key={index}><h4>{item.title}</h4><p>{item.description}</p></li>
+              ))}
+            </ul>
+          </section>
+        </>
+      )}
+      <section className={'site-offer' + (landing ? ' site-pilot' : '')} ref={offer}>
         <div>
           <h3>{site.offer_title}</h3>
           <p>{site.offer_description}</p>
         </div>
-        <form className="site-form" ref={signup} onSubmit={submit}>
-          <label htmlFor="preview-email">Email address</label>
-          <input id="preview-email" type="email" placeholder="you@example.com" required onChange={() => setSubmitted(false)} />
-          <button className="site-action" type="submit">{site.action_label}</button>
-          <p role="status">{submitted ? 'Signup tested. Your email was not saved.' : 'Preview only. Email addresses are not collected.'}</p>
-        </form>
+        {landing
+          ? <button className="site-action" onClick={() => email.current?.focus()}>{site.action_label}<ArrowRight size={17} aria-hidden="true" /></button>
+          : signupForm}
       </section>
+      {landing && (
+        <>
+          <section className="site-section">
+            <h3>{landing.steps.title}</h3>
+            <ol className="site-steps">
+              {landing.steps.items.map((item, index) => (
+                <li key={index}><div><h4>{item.title}</h4><p>{item.description}</p></div></li>
+              ))}
+            </ol>
+          </section>
+          <section className="site-section site-faq">
+            <h3>{landing.faq.title}</h3>
+            <div>
+              {landing.faq.items.map((item, index) => (
+                <details key={index}><summary>{item.title}</summary><p>{item.description}</p></details>
+              ))}
+            </div>
+          </section>
+          <section className="site-offer site-signup">
+            <div><h3>{landing.signup.title}</h3><p>{landing.signup.description}</p></div>
+            {signupForm}
+          </section>
+        </>
+      )}
     </div>
   )
 }

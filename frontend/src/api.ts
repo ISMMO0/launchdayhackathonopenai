@@ -58,6 +58,16 @@ export interface Project extends ProjectSummary {
   prototype: Prototype | null
 }
 
+interface LandingItem {
+  title: string
+  description: string
+}
+
+interface LandingSection {
+  title: string
+  items: LandingItem[]
+}
+
 export interface PrototypeSite {
   name: string
   theme: 'plum' | 'pine' | 'terracotta'
@@ -66,6 +76,13 @@ export interface PrototypeSite {
   offer_title: string
   offer_description: string
   action_label: string
+  landing?: {
+    overview: LandingItem
+    benefits: LandingSection
+    steps: LandingSection
+    faq: LandingSection
+    signup: LandingItem
+  }
 }
 
 export type Prototype =
