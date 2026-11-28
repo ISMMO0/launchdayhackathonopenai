@@ -7,8 +7,9 @@ export interface BillingPlan {
   amount: string
   currency: string
   interval: string
-  projects_per_month: number
+  active_projects_limit: number | null
   description: string
+  features: string[]
 }
 
 export interface Config {

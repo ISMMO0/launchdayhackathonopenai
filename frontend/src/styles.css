@@ -796,3 +796,11 @@ span.logo-mark { background: linear-gradient(135deg, var(--iris), #15846e); colo
 }
 .area-letter:disabled { background: rgba(255, 255, 255, 0.08); color: var(--ash); cursor: default; }
 @media (max-width: 620px) { .market-map { height: 340px; } }
+
+/* Plan feature lists */
+.billing-plan { min-height: 100%; }
+.billing-description { margin-top: 18px; color: var(--silver); font-size: 15px; }
+.billing-features { display: grid; gap: 10px; width: 100%; margin: 18px 0 24px; padding: 0; color: var(--silver); font-size: 13px; line-height: 1.5; list-style: none; }
+.billing-features li { position: relative; padding-left: 21px; }
+.billing-features li::before { position: absolute; left: 0; color: var(--analysis); content: "✓"; }
+.billing-cost-note { max-width: 860px; line-height: 1.5; }

@@ -22,7 +22,7 @@ Implemented:
 - Watcher and Upgrader jobs (API, CLI, optional scheduler that is off by default and opt-in per project).
 - A project research chat at the bottom of each project page (see "Project research chat" below).
 
-Implemented in preview: Mollie monthly checkout cards, test-mode checkout, and subscription creation from verified webhooks. Not implemented: paid access, project quota enforcement, subscription cancellation, authentication/multi-user workspaces, voice, embeddings/vector search, a general-purpose chatbot (the chat only answers about one saved project), the MVP-building instruction output, UI for remaining new routes, or production deployment. Live payments and webhook delivery remain unverified.
+Implemented in preview: Mollie Starter (€9/month) and Pro (€20/month) checkout cards, test-mode checkout, and subscription creation from verified webhooks. Not implemented: paid access, project quota enforcement, subscription cancellation, authentication/multi-user workspaces, voice, embeddings/vector search, a general-purpose chatbot (the chat only answers about one saved project), the MVP-building instruction output, UI for remaining new routes, or production deployment. Live payments and webhook delivery remain unverified.
 
 ## Architecture and where to edit
 

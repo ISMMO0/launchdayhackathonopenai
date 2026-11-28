@@ -16,20 +16,39 @@ class Plan:
     key: str
     name: str
     amount: str
-    projects_per_month: int
+    active_projects_limit: int | None
     description: str
+    features: tuple[str, ...]
 
 
 PLANS = {
-    "solo": Plan("solo", "Solo", "19.00", 2, "For an independent founder exploring a couple of projects."),
-    "builder": Plan("builder", "Builder", "39.00", 6, "For a founder developing several project ideas each month."),
+    "starter": Plan(
+        "starter", "Starter", "9.00", 3, "Research a few ideas properly",
+        (
+            "Full research team: Qualifier, Scout, Researchers, Analyst, Strategist and Planner",
+            "Downloadable launch plan for each project",
+            "Chat about saved project findings",
+            "One MVP landing page per project, built by Codex",
+            "On-demand Upgrader to fill missing or stale evidence",
+        ),
+    ),
+    "pro": Plan(
+        "pro", "Pro", "20.00", None, "Your research team keeps working while you build",
+        (
+            "Everything in Starter",
+            "Watcher monitors competitors on a schedule",
+            "Automatic plan updates when the market changes, with full revision history and a change log showing old and new values",
+            "Chat with web research when saved findings don't answer your question",
+        ),
+    ),
 }
 
 
 def public_plans() -> list[dict]:
     return [
         {"id": p.key, "name": p.name, "amount": p.amount, "currency": "EUR",
-         "interval": "1 month", "projects_per_month": p.projects_per_month, "description": p.description}
+         "interval": "1 month", "active_projects_limit": p.active_projects_limit,
+         "description": p.description, "features": list(p.features)}
         for p in PLANS.values()
     ]
 

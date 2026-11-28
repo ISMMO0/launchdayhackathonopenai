@@ -49,10 +49,15 @@ export function BillingOffers({ plans, intro = true, configured = true }: { plan
               <h3>{plan.name}</h3>
             </div>
             <p className="billing-price">€{Number(plan.amount).toFixed(0)}<span> / month</span></p>
-            <p className="billing-project-limit"><Check size={15} aria-hidden="true" />
-              Up to {plan.projects_per_month} complete projects per month
-            </p>
             <p className="billing-description">{plan.description}</p>
+            <p className="billing-project-limit"><Check size={15} aria-hidden="true" />
+              {plan.active_projects_limit === null
+                ? 'No hard project-count limit'
+                : `${plan.active_projects_limit} active projects at a time`}
+            </p>
+            <ul className="billing-features">
+              {plan.features.map(feature => <li key={feature}>{feature}</li>)}
+            </ul>
             <button className="primary billing-action" type="button"
               disabled={!configured || Boolean(pending) || !email.trim()}
               onClick={() => void checkout(plan)}>
@@ -65,6 +70,7 @@ export function BillingOffers({ plans, intro = true, configured = true }: { plan
 
       {error && <p className="banner-error" role="alert">{error}</p>}
       <p className="billing-note">The first monthly payment is due at checkout. The recurring plan starts the following month.</p>
+      <p className="billing-note billing-cost-note">Pro has no fixed project-count cap. Every research run and landing-page build still uses external research and generation resources.</p>
       <p className="billing-powered">Powered by <strong>Mollie</strong></p>
     </section>
   )

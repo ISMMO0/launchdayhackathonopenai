@@ -95,10 +95,12 @@ See [docs/ORCHESTRATION.md](docs/ORCHESTRATION.md) for the workflow diagram, rou
 
 ## Mollie billing
 
-The offer catalogue is defined in `backend/launchday/billing.py`: Solo is €19/month for up to 2 complete projects; Builder is €39/month for up to 6. The first project stays free through its research and generated website preview. The offer cards appear on a project page after research is complete and its prototype is ready.
+The offer catalogue is defined in `backend/launchday/billing.py`. Starter is €9/month for up to 3 active projects and includes the full research team, downloadable launch plans, saved-findings chat, one Codex-built MVP landing page per project, and on-demand evidence upgrades. Pro is €20/month with no fixed project-count cap; it adds scheduled competitor monitoring, automatic plan updates with revision history and a change log, and web research in project chat. The first project stays free through research and its generated website preview. Offer cards appear on a project page after research is complete and its prototype is ready.
+
+**Cost note:** Pro's project count is uncapped, but each project still uses external research and landing-page generation resources.
 
 For a local checkout preview, set `MOLLIE_API_KEY` to a Mollie test key and `MOLLIE_LOCAL_TEST_MODE=true` in the ignored `backend/.env`. Leave `PUBLIC_APP_URL` blank for the default local port 8000, or set it to `http://127.0.0.1:<PORT>` when using another port. The app returns to localhost and omits the webhook in this mode; the test checkout does not charge real money or activate a local subscription.
 
-For hosted checkout, set the server's Mollie API key and `PUBLIC_APP_URL` to the public HTTPS app origin. The backend adds `/api/billing/webhook` to the payment and recurring subscription requests. Do not commit API keys. Billing storage is added by migration `0004_billing.sql`.
+For hosted checkout, set the server's Mollie API key and `PUBLIC_APP_URL` to the public HTTPS app origin. The backend adds `/api/billing/webhook` to the payment and recurring subscription requests. Do not commit API keys. Billing and chat storage use separate migrations `0004_billing.sql` and `0004_chat.sql`.
 
-Paid access, project quota enforcement, and subscription cancellation are not implemented. Keep live payments disabled until those controls and the billing flow are completed and verified.
+Paid access, project quota enforcement, and subscription cancellation are not implemented. The new plan limits and feature lists are catalogue/display copy; they are not currently enforced per customer. Keep live payments disabled until those controls and the billing flow are completed and verified.
