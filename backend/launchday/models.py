@@ -19,7 +19,8 @@ EVIDENCE_KINDS = {"offering", "price", "rating", "location"}
 
 
 def web_url(value: str) -> str:
-    if len(value) > 1800 or any(c.isspace() or ord(c) < 32 or c == "\\" for c in value):
+    # Hosted search can return a source without a URL; that is an invalid source, not a crash.
+    if not isinstance(value, str) or len(value) > 1800 or any(c.isspace() or ord(c) < 32 or c == "\\" for c in value):
         raise ValueError("invalid source URL")
     parsed = urlsplit(value)
     if parsed.scheme not in {"http", "https"} or parsed.username is not None or not parsed.hostname:

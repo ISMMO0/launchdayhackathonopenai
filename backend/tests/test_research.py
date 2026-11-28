@@ -42,6 +42,23 @@ def test_normalized_domain_uses_public_suffix():
     assert web_url("https://WWW.Example.org/#visit") == "https://www.example.org/"
 
 
+
+def test_search_sources_without_a_url_or_title_are_skipped_not_fatal():
+    """Regression: hosted search returned a source with url=None, and web_url raised TypeError, failing the
+    whole stage (seen as intermittent 'Prototype build failed (TypeError)')."""
+    good = "https://example.org/menu"
+    searched = SimpleNamespace(type="web_search_call", status="completed", action=SimpleNamespace(
+        type="search", sources=[SimpleNamespace(url=None), SimpleNamespace(url=good)]))
+    untitled = SimpleNamespace(type="url_citation", url="https://example.org/about", title=None)
+    no_url = SimpleNamespace(type="url_citation", url=None, title="Nothing")
+    message = SimpleNamespace(type="message", content=[SimpleNamespace(type="output_text", annotations=[untitled, no_url])])
+    sources = response_sources(SimpleNamespace(output=[searched, message]), MOCK_TIME)
+    assert set(sources) == {good, "https://example.org/about"}
+    assert sources["https://example.org/about"].title is None
+    with pytest.raises(ValueError):
+        web_url(None)
+
+
 def test_facts_need_reported_url_and_keep_provenance():
     listing = "https://example.org/visit"
     opened = SimpleNamespace(type="web_search_call", status="completed",
