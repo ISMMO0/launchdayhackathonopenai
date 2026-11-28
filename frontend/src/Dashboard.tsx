@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ArrowDown, ArrowRight, ArrowUpRight, Check, LoaderCircle, MapPin, Search } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Check, LoaderCircle, MapPin, Search } from 'lucide-react'
 import { api, readableError } from './api'
 import type { Config, Project, ProjectSummary } from './api'
 import { NeuralBrain } from './NeuralBrain'
@@ -277,11 +277,8 @@ function Caption({ shown, project, activeId }: { shown: Stage; project: Project 
   return (
     <div className="caption">
       <p aria-live="polite">{text}</p>
-      {project && (shown === 'done' || shown === 'failed') && project.companies.length > 0 && (
-        <a className="ghost-link" href="#report" onClick={event => {
-          event.preventDefault()
-          document.getElementById('report')?.scrollIntoView({ behavior: 'smooth' })
-        }}>Read the report<ArrowDown size={15} aria-hidden="true" /></a>
+      {project && (shown === 'done' || shown === 'failed') && (
+        <a className="primary" href={'#/library/' + project.id}>Open the project in your library<ArrowRight size={17} aria-hidden="true" /></a>
       )}
       {!project && activeId && <a className="ghost-link" href={'#/projects/' + activeId}>Follow the run in progress<ArrowRight size={15} aria-hidden="true" /></a>}
     </div>

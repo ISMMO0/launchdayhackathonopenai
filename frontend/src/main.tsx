@@ -5,22 +5,23 @@ import type { Config, Project, ProjectPage, ProjectSummary } from './api'
 import { Dashboard } from './Dashboard'
 import { Connectors } from './Connectors'
 import { Library } from './Library'
-import { Report } from './Report'
-import { PrototypePanel } from './PrototypePanel'
+import { ProjectPage as ProjectView } from './ProjectPage'
 import { Logo } from './ui'
 import './styles.css'
 
-type Route = { page: 'dashboard'; id: string | null } | { page: 'library' } | { page: 'connectors' }
+type Route = { page: 'dashboard'; id: string | null } | { page: 'library' } | { page: 'project'; id: string } | { page: 'connectors' }
 
 function currentRoute(): Route {
   if (location.hash === '#/library') return { page: 'library' }
+  const project = location.hash.match(/^#\/library\/([^/]+)$/)?.[1]
+  if (project) return { page: 'project', id: project }
   if (location.hash === '#/connectors') return { page: 'connectors' }
   return { page: 'dashboard', id: location.hash.match(/^#\/projects\/([^/]+)$/)?.[1] ?? null }
 }
 
 function App() {
   const [route, setRoute] = useState(currentRoute)
-  const id = route.page === 'dashboard' ? route.id : null
+  const id = route.page === 'dashboard' || route.page === 'project' ? route.id : null
   const [config, setConfig] = useState<Config | null>(null)
   const [configError, setConfigError] = useState('')
   const [project, setProject] = useState<Project | null>(null)
@@ -53,8 +54,10 @@ function App() {
 
   useEffect(() => {
     function navigate() {
-      setRoute(currentRoute())
-      setProject(null)
+      const next = currentRoute()
+      setRoute(next)
+      // Dashboard → library keeps the same project id, so keep it loaded instead of waiting for a refetch.
+      setProject(loaded => 'id' in next && loaded?.id === next.id ? loaded : null)
       setDetailError('')
       window.scrollTo(0, 0)
     }
@@ -120,7 +123,7 @@ function App() {
         <a className="brand" href="#/" aria-label="Fieldwork dashboard"><Logo />Fieldwork</a>
         <nav className="tabs" aria-label="Main">
           <a href="#/" aria-current={route.page === 'dashboard' ? 'page' : undefined}>Dashboard</a>
-          <a href="#/library" aria-current={route.page === 'library' ? 'page' : undefined}>
+          <a href="#/library" aria-current={route.page === 'library' || route.page === 'project' ? 'page' : undefined}>
             Research library{projects.length > 0 && <span className="count">{projects.length}{hasMore ? '+' : ''}</span>}
           </a>
           <a href="#/connectors" aria-current={route.page === 'connectors' ? 'page' : undefined}>Connectors</a>
@@ -137,18 +140,13 @@ function App() {
         </p>
       )}
       <main>
-        {route.page === 'connectors' ? <Connectors /> : route.page === 'library' ? (
+        {route.page === 'connectors' ? <Connectors /> : route.page === 'project' ? (
+          current && config ? <ProjectView key={current.id} project={current} config={config} />
+            : !detailError && <p className="library-state page-loading" role="status">Loading the project…</p>
+        ) : route.page === 'library' ? (
           <Library projects={projects} pending={pending} hasMore={hasMore} onMore={() => loadProjects(projects.length)} />
         ) : <>
           <Dashboard config={config} project={current} projectId={id} projects={projects} onCreated={onCreated} />
-          {current && config && current.companies.length > 0 && (
-            <div key={current.id} className="project-desk">
-              <aside className="report-pane" aria-label="Market report" tabIndex={0}>
-                <Report project={current} config={config} />
-              </aside>
-              <PrototypePanel project={current} config={config} />
-            </div>
-          )}
         </>}
       </main>
     </>

@@ -88,7 +88,7 @@ export function Library({ projects, pending, hasMore, onMore }: {
           const detail = details[project.id]
           return (
             <li key={project.id}>
-              <a className="library-card" href={'#/projects/' + project.id}>
+              <a className="library-card" href={'#/library/' + project.id}>
                 <Constellation id={project.id} names={detail?.companies.map(company => company.name) ?? []} />
                 <div className="library-body">
                   <div className="library-tags"><StatusPill status={project.status} />{project.mode === 'demo' && <DemoBadge />}</div>
