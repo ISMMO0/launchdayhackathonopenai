@@ -1,11 +1,28 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND = Path(__file__).resolve().parents[1]
 FRONTEND_DIST = BACKEND.parent / "frontend" / "dist"
+
+
+# Explicit per-agent budgets: (max output tokens, seconds per model call). Structured plans are long,
+# so the planner gets far more room than a search stage. A response that hits its token budget is
+# reported as truncated and never parsed as if it were complete.
+STAGE_BUDGETS = {
+    "qualifier": (1200, 25), "scout": (3000, 40), "researcher": (4000, 45), "watcher": (4000, 45),
+    "upgrader": (4000, 45), "analyst": (5000, 60), "strategist": (5000, 60), "planner": (12000, 120),
+}
+
+
+class StageError(Exception):
+    """A stage produced no usable output. `reason` is one of: truncated, refused, incomplete, invalid, timeout, rejected, error."""
+
+    def __init__(self, reason: str, detail: str):
+        super().__init__(detail)
+        self.reason, self.detail = reason, detail
 
 
 class Settings(BaseSettings):
@@ -17,6 +34,22 @@ class Settings(BaseSettings):
     openai_scout_model: str = "gpt-5.4-mini"
     openai_research_model: str = "gpt-5.4-mini"
     openai_analyst_model: str = "gpt-5.4-mini"
+    openai_qualifier_model: str = "gpt-5.4-mini"
+    openai_strategist_model: str = "gpt-5.4-mini"
+    openai_planner_model: str = "gpt-5.4-mini"
+    # LangGraph checkpoints. Empty: a SQLite file beside the research database. A postgresql:// URL
+    # (for example an Aiven service URI with sslmode=require) selects the PostgreSQL checkpointer.
+    checkpoint_database_url: SecretStr = SecretStr("")
+    # Scheduled refresh is off unless enabled here AND opted in per project.
+    scheduler_enabled: bool = False
+    scheduler_tick_seconds: int = Field(60, ge=5, le=3600)
+    watcher_interval_seconds: int = Field(86400, ge=600, le=31 * 86400)
+    upgrader_interval_seconds: int = Field(7 * 86400, ge=600, le=31 * 86400)
+    scheduler_jobs_per_tick: int = Field(1, ge=1, le=5)
+    job_time_budget_seconds: int = Field(300, ge=10, le=1800)
+    upgrader_stale_days: int = Field(30, ge=1, le=365)
+    codex_api_key: SecretStr = SecretStr("")
+    codex_model: str = "gpt-6-astra"
     geocoder_url: str = ""
     geocoder_user_agent: str = ""
     map_tile_url: str = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -35,3 +68,15 @@ class Settings(BaseSettings):
     @property
     def live_configured(self) -> bool:
         return bool(self.openai_api_key.get_secret_value().strip())
+
+    @property
+    def checkpoints(self) -> str:
+        return self.checkpoint_database_url.get_secret_value().strip() or str(
+            self.research_db.with_name(self.research_db.name + ".checkpoints"))
+
+    def interval(self, agent: str) -> int:
+        return self.watcher_interval_seconds if agent == "watch" else self.upgrader_interval_seconds
+
+    @property
+    def codex_configured(self) -> bool:
+        return self.research_mode == "live" and bool(self.codex_api_key.get_secret_value().strip())

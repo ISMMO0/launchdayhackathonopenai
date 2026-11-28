@@ -1,5 +1,9 @@
 import asyncio
+import logging
+
+import httpx
 from contextlib import asynccontextmanager
+from typing import Literal
 from urllib.parse import parse_qs
 from uuid import UUID
 
@@ -7,34 +11,107 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI
+from pydantic import BaseModel, ConfigDict, Field
 
-from .config import FRONTEND_DIST, Settings
 from .billing import BillingService, public_plans
+from .codex_builder import CodexBuilder
+from .prototype import demo_prototype
+from .config import FRONTEND_DIST, STAGE_BUDGETS, Settings
 from .demo import DemoResearch
 from .geocode import Geocoder
 from .live import LiveResearch
-from .models import CheckoutInput, ProjectInput
+from .models import BusinessType, CheckoutInput, Idea, Location, ProjectInput, Short
 from .pipeline import run_project
-from .store import RunInProgress, Store
+from .refresh import run_job, scheduler
+from .store import JobInProgress, RunInProgress, Store, now
+
+logger = logging.getLogger(__name__)
+
+NO_PROVIDER = "Live research requires OPENAI_API_KEY in the server environment. Demo mode must be selected explicitly."
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+class Clarification(BaseModel):
+    """Answers to the questions in `clarification`. Only the supplied fields change."""
+    model_config = ConfigDict(extra="forbid")
+    idea: Idea | None = None
+    location: Location | None = None
+    business_type: BusinessType | None = None
+    target_customer: Short | None = None
+    budget: Short | None = None
+    constraints: list[Short] | None = Field(None, max_length=8)
+
+
+class JobRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["watch", "upgrade"]
+
+
+class MonitorRequest(BaseModel):
+    """Per-project opt-in to scheduled refresh. Omitted agents keep their setting."""
+    model_config = ConfigDict(extra="forbid")
+    watch: bool | None = None
+    upgrade: bool | None = None
+
+
+def now_plus(seconds: int):
+    from datetime import timedelta
+    return now() + timedelta(seconds=seconds)
+
+
+def create_app(settings: Settings | None = None, research=None) -> FastAPI:
+    """`research` injects a provider (tests); otherwise the mode decides between demo and live."""
     settings = settings or Settings()
     store = Store(settings.research_db)
-    tasks: set[asyncio.Task] = set()
     billing = BillingService(store, settings)
+    tasks: set[asyncio.Task] = set()
+    running: dict[str, asyncio.Task] = {}      # run or job id -> task
+    cancelled: set[str] = set()
+
+    def spawn(key: str, coroutine) -> asyncio.Task:
+        task = asyncio.create_task(coroutine)
+        tasks.add(task)
+        running[key] = task
+        task.add_done_callback(lambda done: (tasks.discard(done), running.pop(key, None)))
+        return task
+
+    async def run_scheduled(job_id: str) -> None:
+        task = spawn(job_id, run_job(store, app.state.research, settings, job_id, cancelled))
+        try:
+            await task
+        except asyncio.CancelledError:
+            # Cancelling one scheduled job must not stop the scheduler itself.
+            if job_id not in cancelled:
+                raise
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         store.initialize()
         store.mark_interrupted()
-        app.state.research = None
+        app.state.research = research
+        app.state.codex_builder = None
         client = None
-        if settings.research_mode == "demo":
+        codex_client = None
+        if research is not None:
+            pass
+        elif settings.research_mode == "demo":
             app.state.research = DemoResearch()
         elif settings.live_configured:
-            client = AsyncOpenAI(api_key=settings.openai_api_key.get_secret_value().strip(), max_retries=0, timeout=34)
+            # Per-call timeouts come from STAGE_BUDGETS; this is only the upper bound.
+            client = AsyncOpenAI(api_key=settings.openai_api_key.get_secret_value().strip(), max_retries=0,
+                                 timeout=max(seconds for _, seconds in STAGE_BUDGETS.values()))
             app.state.research = LiveResearch(settings, client, Geocoder(settings, store))
+        if settings.codex_configured:
+            codex_client = httpx.AsyncClient(
+                base_url="https://api.openai.com/v1",
+                headers={
+                    "Authorization": f"Bearer {settings.codex_api_key.get_secret_value().strip()}",
+                    "OpenAI-Beta": "agents=v1",
+                },
+                timeout=httpx.Timeout(65, connect=10),
+            )
+            app.state.codex_builder = CodexBuilder(codex_client, settings.codex_model)
+        if settings.scheduler_enabled and app.state.research is not None:
+            tasks.add(asyncio.create_task(scheduler(store, app.state.research, settings, runner=run_scheduled)))
         try:
             yield
         finally:
@@ -44,6 +121,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             store.mark_interrupted()
             if client:
                 await client.close()
+            if codex_client:
+                await codex_client.aclose()
 
     app = FastAPI(title="Launch Day Research", lifespan=lifespan)
 
@@ -57,10 +136,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/config")
     def config():
         return {
+            "codex_configured": settings.codex_configured,
             "mode": settings.research_mode,
             "live_configured": settings.live_configured and settings.research_mode == "live",
             "map_tile_url": settings.map_tile_url,
             "map_tile_attribution": settings.map_tile_attribution,
+            "scheduler_enabled": settings.scheduler_enabled,
             "billing_configured": settings.billing_configured,
             "billing_plans": public_plans(),
         }
@@ -110,22 +191,241 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         result = store.get_project(str(project_id))
         if result is None:
             raise HTTPException(404, "Project not found.")
-        return result
+        return result | {"prototype": store.get_prototype(str(project_id))}
+
+    def provider():
+        if app.state.research is None:
+            raise HTTPException(503, NO_PROVIDER)
+        return app.state.research
+
+    def project_or_404(project_id: UUID) -> dict:
+        project = store.get_project(str(project_id))
+        if project is None:
+            raise HTTPException(404, "Project not found.")
+        return project
+
+    def start_run(project: dict, message: str | None) -> None:
+        research = provider()
+        if project["mode"] != settings.research_mode:
+            raise HTTPException(409, f"This is a {project['mode']} project; the server is in {settings.research_mode} mode.")
+        if message:
+            try:
+                store.reopen(project["run_id"], message)
+            except RunInProgress:
+                raise HTTPException(409, "A research run is already in progress. Wait for it to finish.")
+        cancelled.discard(project["run_id"])
+        spawn(project["run_id"], run_project(store, research, project["id"], project["run_id"],
+                                             checkpoints=settings.checkpoints, cancelled=cancelled))
+
+    @app.post("/api/projects/{project_id}/prototype", status_code=202)
+    async def create_prototype(project_id: UUID):
+        key = str(project_id)
+        project = store.get_project(key)
+        if project is None:
+            raise HTTPException(404, "Project not found.")
+        if project["mode"] != settings.research_mode:
+            raise HTTPException(409, "The project mode does not match the server mode.")
+        existing = store.get_prototype(key)
+        if existing and existing["status"] != "failed":
+            return existing
+        if project["status"] not in {"complete", "partial"} or not any(company["facts"] for company in project["companies"]):
+            raise HTTPException(409, "The prototype needs a finished research report with saved findings.")
+        codex_builder = app.state.codex_builder
+        if project["mode"] == "demo":
+            build = demo_prototype
+        elif codex_builder is not None:
+            build = codex_builder.build
+        else:
+            raise HTTPException(503, "Live prototype generation requires live mode and CODEX_API_KEY.")
+        if store.start_prototype(key):
+            async def run_prototype():
+                try:
+                    site = await asyncio.wait_for(build(project), timeout=75)
+                except httpx.HTTPStatusError as error:
+                    logger.warning("Codex build returned HTTP %d", error.response.status_code)
+                    store.finish_prototype(key, None)
+                except Exception as error:
+                    logger.warning("Prototype build failed (%s)", type(error).__name__)
+                    store.finish_prototype(key, None)
+                else:
+                    store.finish_prototype(key, site)
+
+            task = asyncio.create_task(run_prototype())
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+        return store.get_prototype(key)
 
     @app.post("/api/projects", status_code=202)
     async def create_project(request: ProjectInput, response: Response):
-        research = app.state.research
-        if research is None:
-            raise HTTPException(503, "Live research requires OPENAI_API_KEY in the server environment. Demo mode must be selected explicitly.")
+        provider()
         try:
             project_id, run_id = store.create(request, settings.research_mode)
         except RunInProgress:
             raise HTTPException(409, "A research run is already in progress. Wait for it to finish.")
-        task = asyncio.create_task(run_project(store, research, project_id, run_id, request))
-        tasks.add(task)
-        task.add_done_callback(tasks.discard)
+        start_run({"id": project_id, "run_id": run_id, "mode": settings.research_mode}, None)
         response.headers["Location"] = f"/api/projects/{project_id}"
         return {"id": project_id}
+
+    # ---- orchestration: additive routes; the four MVP routes above are unchanged ----
+
+    @app.get("/api/projects/{project_id}/orchestration")
+    def orchestration(project_id: UUID):
+        """Structured result: brief, outcome, stage records with skill/model provenance, latest analysis/strategy/plan."""
+        project = project_or_404(project_id)
+        plan = store.get_plan(project["id"])
+        structure = plan["structure"] if plan else {}
+        stages = [{key: row[key] for key in ("stage", "key", "skill", "skill_version", "skill_sha256", "model", "at")}
+                  for row in store.stages(project["run_id"])]
+        return {
+            "id": project["id"], "mode": project["mode"], "status": project["status"], "outcome": project["outcome"],
+            "message": project["message"], "request": project["request"], "brief": project["brief"],
+            "clarification": project["clarification"], "stages": stages,
+            "analysis": structure.get("analysis") or (store.stage(project["run_id"], "analysis") or {}).get("output"),
+            "strategy": structure.get("strategy") or (store.stage(project["run_id"], "strategy") or {}).get("output"),
+            "plan": {"revision": plan["revision"], "trigger": plan["trigger"], "created_at": plan["created_at"],
+                     "review": structure.get("review"), "sections": structure["plan"]} if plan else None,
+            "monitor": monitor_view(project["id"]), "jobs": store.list_jobs(project["id"])[:10],
+        }
+
+    def plan_or_404(project_id: UUID, revision: int | None) -> dict:
+        project = project_or_404(project_id)
+        plan = store.get_plan(project["id"], revision)
+        if plan is None:
+            raise HTTPException(404, "No launch plan is saved for this project." if revision is None
+                                else "Plan revision not found.")
+        return plan
+
+    @app.get("/api/projects/{project_id}/plan")
+    def get_plan(project_id: UUID, revision: int | None = Query(None, ge=1)):
+        """Latest launch plan (or `?revision=N`): Markdown plus revision metadata and provenance."""
+        plan = plan_or_404(project_id, revision)
+        return {key: plan[key] for key in ("project_id", "revision", "trigger", "source_id", "change_summary",
+                                           "created_at", "provenance", "markdown")} | {
+            "review": plan["structure"].get("review")}
+
+    @app.get("/api/projects/{project_id}/plan.md")
+    def download_plan(project_id: UUID, revision: int | None = Query(None, ge=1)):
+        plan = plan_or_404(project_id, revision)
+        name = f"launch-plan-{str(project_id)[:8]}-r{plan['revision']}.md"
+        return Response(plan["markdown"], media_type="text/markdown; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @app.get("/api/projects/{project_id}/plans")
+    def list_plans(project_id: UUID):
+        project = project_or_404(project_id)
+        return {"revisions": store.list_plans(project["id"])}
+
+    @app.get("/api/projects/{project_id}/changes")
+    def list_changes(project_id: UUID):
+        """Evidence history: every confirmed change and newly observed claim, with before/after facts."""
+        project = project_or_404(project_id)
+        return {"changes": store.evidence_changes(project["id"])}
+
+    @app.post("/api/projects/{project_id}/resume", status_code=202)
+    async def resume(project_id: UUID):
+        """Explicitly continue a stopped run. Finished stages are reused, never repeated."""
+        project = project_or_404(project_id)
+        if project["status"] == "running":
+            raise HTTPException(409, "This run is already in progress.")
+        if project["outcome"] == "needs_input":
+            raise HTTPException(409, "This run is waiting for answers. Use the clarify route.")
+        if project["status"] == "complete" or project["plan"]:
+            raise HTTPException(409, "This run already produced a launch plan. Use the Watcher or Upgrader to refresh it.")
+        start_run(project, "Research resumed. Saved stages are reused.")
+        return {"id": project["id"]}
+
+    @app.post("/api/projects/{project_id}/clarify", status_code=202)
+    async def clarify(project_id: UUID, answers: Clarification):
+        project = project_or_404(project_id)
+        if project["outcome"] != "needs_input":
+            raise HTTPException(409, "This project is not waiting for clarification.")
+        provider()
+        merged = store.request(project["id"]).model_dump() | answers.model_dump(exclude_none=True)
+        store.save_brief(project["id"], ProjectInput.model_validate(merged), None)
+        start_run(project, "Clarification received. Research resumed.")
+        return {"id": project["id"]}
+
+    @app.post("/api/projects/{project_id}/cancel", status_code=202)
+    async def cancel(project_id: UUID):
+        """Stop the active run or refresh job of this project. Saved evidence is kept."""
+        project = project_or_404(project_id)
+        ids = [project["run_id"]] + [job["id"] for job in store.list_jobs(project["id"]) if job["status"] == "running"]
+        active = [key for key in ids if key in running]
+        if not active:
+            raise HTTPException(409, "Nothing is running for this project.")
+        for key in active:
+            cancelled.add(key)
+            running[key].cancel()
+        return {"id": project["id"], "cancelling": active}
+
+    def monitor_view(project_id: str) -> dict:
+        monitors = store.get_monitors(project_id)
+        return {
+            "scheduler_enabled": settings.scheduler_enabled,
+            "watch": monitors["watch"] | {"interval_seconds": settings.watcher_interval_seconds},
+            "upgrade": monitors["upgrade"] | {"interval_seconds": settings.upgrader_interval_seconds},
+        }
+
+    @app.get("/api/projects/{project_id}/monitor")
+    def get_monitor(project_id: UUID):
+        return monitor_view(project_or_404(project_id)["id"])
+
+    @app.put("/api/projects/{project_id}/monitor")
+    def set_monitor(project_id: UUID, request: MonitorRequest):
+        """Opt this project in or out. Nothing runs on a schedule unless SCHEDULER_ENABLED is also true."""
+        project = project_or_404(project_id)
+        for agent, enabled in (("watch", request.watch), ("upgrade", request.upgrade)):
+            if enabled is not None:
+                store.set_monitor(project["id"], agent, enabled, now_plus(settings.interval(agent)))
+        return monitor_view(project["id"])
+
+    @app.post("/api/projects/{project_id}/jobs", status_code=202)
+    async def create_job(project_id: UUID, request: JobRequest, response: Response):
+        """Manually trigger the Watcher or the Upgrader. One run or job per project at a time."""
+        project = project_or_404(project_id)
+        research = provider()
+        if project["mode"] != settings.research_mode:
+            raise HTTPException(409, f"This is a {project['mode']} project; the server is in {settings.research_mode} mode.")
+        if not project["brief"]:
+            raise HTTPException(409, "This project has no qualified brief yet. Complete its research run first.")
+        try:
+            job_id = store.create_job(project["id"], request.kind, "manual")
+        except JobInProgress:
+            raise HTTPException(409, "A run or refresh job is already active for this project.")
+        spawn(job_id, run_job(store, research, settings, job_id, cancelled))
+        response.headers["Location"] = f"/api/jobs/{job_id}"
+        return {"id": job_id}
+
+    @app.get("/api/projects/{project_id}/jobs")
+    def list_jobs(project_id: UUID):
+        return {"jobs": store.list_jobs(project_or_404(project_id)["id"])}
+
+    @app.get("/api/jobs/{job_id}")
+    def get_job(job_id: UUID):
+        job = store.get_job(str(job_id))
+        if job is None:
+            raise HTTPException(404, "Job not found.")
+        return job
+
+    @app.post("/api/jobs/{job_id}/resume", status_code=202)
+    async def resume_job(job_id: UUID):
+        """Explicitly resume an unfinished refresh using its saved evidence and stage results."""
+        job = store.get_job(str(job_id))
+        if job is None:
+            raise HTTPException(404, "Job not found.")
+        if job["status"] not in {"partial", "failed", "interrupted", "cancelled"} or job["revision"] is not None:
+            raise HTTPException(409, "This job is running or already produced its result. Start a new job instead.")
+        project = project_or_404(UUID(job["project_id"]))
+        research = provider()
+        if project["mode"] != settings.research_mode:
+            raise HTTPException(409, f"This is a {project['mode']} project; the server is in {settings.research_mode} mode.")
+        try:
+            store.reopen_job(job["id"])
+        except JobInProgress:
+            raise HTTPException(409, "A run or refresh job is already active for this project.")
+        cancelled.discard(job["id"])
+        spawn(job["id"], run_job(store, research, settings, job["id"], cancelled))
+        return {"id": job["id"]}
 
     if (FRONTEND_DIST / "index.html").is_file():
         @app.get("/", include_in_schema=False)

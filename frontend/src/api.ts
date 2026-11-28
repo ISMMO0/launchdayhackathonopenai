@@ -2,22 +2,23 @@ export type Mode = 'demo' | 'live'
 export type Status = 'running' | 'complete' | 'partial' | 'failed' | 'interrupted'
 
 export interface BillingPlan {
-  id: 'solo' | 'builder'
+  id: string
   name: string
   amount: string
-  currency: 'EUR'
+  currency: string
   interval: string
   projects_per_month: number
   description: string
 }
 
 export interface Config {
-  mode: Mode
-  live_configured: boolean
-  map_tile_url: string
-  map_tile_attribution: string
   billing_configured: boolean
   billing_plans: BillingPlan[]
+  mode: Mode
+  live_configured: boolean
+  codex_configured: boolean
+  map_tile_url: string
+  map_tile_attribution: string
 }
 
 export interface ProjectSummary {
@@ -44,6 +45,19 @@ export interface Fact {
   evidence_note: string
   observed_date: string | null
   source: Source
+  details?: FactDetails | null
+}
+
+export interface FactDetails {
+  item?: string
+  unit?: string
+  currency?: string
+  amount?: number
+  platform?: string
+  score?: number
+  scale?: number
+  review_count?: number
+  signal?: 'score' | 'theme'
 }
 
 export interface Company {
@@ -65,8 +79,43 @@ export interface Insight {
 export interface Project extends ProjectSummary {
   companies: Company[]
   analysis: { gap: Insight | null; recommendations: Insight[] } | null
-  events: { id: number; stage: 'scout' | 'research' | 'analysis' | 'outcome'; message: string; at: string }[]
+  outcome?: 'complete' | 'partial' | 'failed' | 'interrupted' | 'needs_input' | 'cancelled'
+  clarification?: { field: 'idea' | 'location'; question: string }[] | null
+  plan?: { revision: number; trigger: string; created_at: string } | null
+  events: { id: number; stage: string; message: string; at: string }[]
+  prototype: Prototype | null
 }
+
+interface LandingItem {
+  title: string
+  description: string
+}
+
+interface LandingSection {
+  title: string
+  items: LandingItem[]
+}
+
+export interface PrototypeSite {
+  name: string
+  theme: 'plum' | 'pine' | 'terracotta'
+  headline: string
+  description: string
+  offer_title: string
+  offer_description: string
+  action_label: string
+  landing?: {
+    overview: LandingItem
+    benefits: LandingSection
+    steps: LandingSection
+    faq: LandingSection
+    signup: LandingItem
+  }
+}
+
+export type Prototype =
+  | { status: 'building' | 'failed'; site: null }
+  | { status: 'ready'; site: PrototypeSite }
 
 export interface ProjectPage {
   projects: ProjectSummary[]
@@ -88,4 +137,41 @@ export function readableError(error: unknown) {
 
 export function displayDate(value: string) {
   return new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+export interface Point { text: string; fact_ids: number[] }
+export interface Claim { text: string; basis: 'evidence' | 'recommendation' | 'assumption'; fact_ids: number[] }
+export interface BudgetLine { category: string; driver: string; scenario: string | null }
+export interface Experiment { name: string; hypothesis: string; method: string; success_metric: string; fact_ids: number[] }
+export interface Option { name: string; rationale: string; conditions: string; fact_ids: number[] }
+
+export interface PlanSections {
+  executive_summary: Claim[]
+  target_users: Claim[]
+  opportunity: Claim[]
+  alternatives: Claim[]
+  scope: Claim[]
+  distribution: Claim[]
+  pricing_logic: Claim[]
+  budget: BudgetLine[]
+  before_launch: Claim[]
+  first_week: Claim[]
+  days_30: Claim[]
+  days_60: Claim[]
+  days_90: Claim[]
+  experiments: Experiment[]
+  operations: Claim[]
+  risks: Claim[]
+  kpis: Claim[]
+  open_questions: string[]
+}
+
+/** GET /projects/{id}/orchestration: the structured analysis, strategy and launch plan of a run. */
+export interface Orchestration {
+  analysis: { comparisons: Point[]; segments: Point[]; demand_signals: Point[]; conflicts: Point[]; missing_data: string[] } | null
+  strategy: {
+    gap: Point | null; positioning: Point | null; how_to_compete: Point[]; options: Option[]
+    assumptions: string[]; counterevidence: Point[]
+  } | null
+  plan: { revision: number; trigger: string; created_at: string; sections: PlanSections } | null
 }

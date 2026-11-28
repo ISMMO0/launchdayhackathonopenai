@@ -25,13 +25,11 @@ export function BillingOffers({ plans }: { plans: BillingPlan[] }) {
   }
 
   return (
-    <section className="card billing-card" aria-labelledby="billing-title">
-      <div className="card-heading">
-        <div className="icon-box"><CreditCard size={20} aria-hidden="true" /></div>
-        <div>
-          <h2 id="billing-title">Continue with a monthly plan</h2>
-          <p>Your first full project is free. Choose a plan for your next projects.</p>
-        </div>
+    <section className="billing-section" aria-labelledby="billing-title">
+      <div className="billing-intro">
+        <span className="billing-eyebrow">Continue building</span>
+        <h2 id="billing-title">Choose a monthly plan</h2>
+        <p>Your first complete project is free. Pick a plan for your next projects.</p>
       </div>
 
       <label className="billing-email-label" htmlFor="billing-email">Email for your Mollie checkout</label>
@@ -47,8 +45,7 @@ export function BillingOffers({ plans }: { plans: BillingPlan[] }) {
               <h3>{plan.name}</h3>
             </div>
             <p className="billing-price">€{Number(plan.amount).toFixed(0)}<span> / month</span></p>
-            <p className="billing-project-limit">
-              <Check size={15} aria-hidden="true" />
+            <p className="billing-project-limit"><Check size={15} aria-hidden="true" />
               Up to {plan.projects_per_month} complete projects per month
             </p>
             <p className="billing-description">{plan.description}</p>
@@ -62,8 +59,8 @@ export function BillingOffers({ plans }: { plans: BillingPlan[] }) {
         ))}
       </div>
 
-      {error && <p className="inline-error" role="alert">{error}</p>}
-      <p className="billing-note">Your first monthly payment is charged at checkout. The recurring plan starts the following month. Available payment methods are shown by Mollie at checkout.</p>
+      {error && <p className="banner-error" role="alert">{error}</p>}
+      <p className="billing-note">The first monthly payment is due at checkout. The recurring plan starts the following month.</p>
       <p className="billing-powered">Powered by <strong>Mollie</strong></p>
     </section>
   )

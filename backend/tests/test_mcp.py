@@ -29,7 +29,7 @@ async def test_stdio_tools_read_the_same_database(tmp_path):
         async with ClientSession(read, write) as session:
             await session.initialize()
             tools = (await session.list_tools()).tools
-            assert {tool.name for tool in tools} == {"get_project", "list_projects"}
+            assert {tool.name for tool in tools} == {"get_project", "list_projects", "get_launch_plan", "list_plan_revisions"}
             assert all(tool.annotations.readOnlyHint for tool in tools)
             listed = await session.call_tool("list_projects", {"limit": 1})
             assert listed.structuredContent["projects"][0]["id"] == project_id

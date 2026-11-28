@@ -1,6 +1,8 @@
+import asyncio
 import json
 import time
 from datetime import datetime, timezone
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -8,14 +10,17 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from openai import AsyncOpenAI
+from pydantic import SecretStr
 
+from launchday.codex_builder import CodexBuilder
 from launchday.config import Settings
 from launchday.demo import DemoResearch
 from launchday.geocode import address_in_fact, matching_pin
 from launchday.live import LiveResearch, response_sources, sourced_facts
 from launchday.main import create_app
-from launchday.models import Address, Fact, ProjectInput, ResearchOutput, Source, normalized_domain, web_url
+from launchday.models import Address, Candidate, Fact, Finding, ProjectInput, ResearchOutput, Source, normalized_domain, web_url
 from launchday.pipeline import run_project
+from launchday.prototype import LandingDetails, LandingItem, LandingSection, PrototypeSite
 from launchday.store import RunInProgress, Store
 
 PROJECT = {"idea": "A hands-on design workshop gallery", "location": "New York City"}
@@ -105,7 +110,7 @@ def test_demo_is_explicit_and_survives_app_restart(tmp_path):
         assert client.post("/api/projects", json=PROJECT).status_code == 409
         url = running.headers["Location"]
         assert client.get(url).json()["events"][0]["message"] == "Research started."
-        for _ in range(60):
+        for _ in range(150):
             result = client.get(url).json()
             if result["status"] != "running":
                 break
@@ -123,6 +128,66 @@ def test_demo_is_explicit_and_survives_app_restart(tmp_path):
         assert client.get("/api/projects").json()["projects"][0]["id"] == result["id"]
 
 
+@pytest.mark.parametrize("mode", ["demo", "live"])
+def test_prototype_starts_once_and_survives_restart(tmp_path, monkeypatch, mode):
+    settings = Settings(
+        _env_file=None, research_mode=mode, research_db=tmp_path / "research.db",
+        openai_api_key=SecretStr(""), codex_api_key=SecretStr("test-key" if mode == "live" else ""),
+    )
+    store = Store(settings.research_db)
+    release = Event()
+
+    async def build(report):
+        assert report["id"] == project_id
+        assert report["companies"][0]["facts"][0]["statement"] == "Design classes."
+        assert await asyncio.to_thread(release.wait, 5)
+        detail = LandingItem(title="Intro workshop", description="Try a hands-on class.")
+        section = LandingSection(title="The pilot", items=[detail, detail, detail])
+        return PrototypeSite(
+            name="Design Room", theme="pine", headline="Learn by making.",
+            description="Join a local design workshop.", offer_title="Intro workshop",
+            offer_description="Try a hands-on class.", action_label="Join the list",
+            landing=LandingDetails(overview=detail, benefits=section, steps=section, faq=section, signup=detail),
+        )
+
+    builder = AsyncMock(side_effect=build)
+    if mode == "demo":
+        monkeypatch.setattr("launchday.main.demo_prototype", builder)
+    else:
+        monkeypatch.setattr(CodexBuilder, "build", builder)
+    with TestClient(create_app(settings)) as client:
+        config = client.get("/api/config").json()
+        assert config["codex_configured"] == (mode == "live")
+        assert config["live_configured"] is False
+        project_id, run_id = store.create(ProjectInput(**PROJECT), mode)
+        url = f"/api/projects/{project_id}"
+        assert client.post(url + "/prototype").status_code == 409
+        source = Source(url="https://example.com/", method="demo_fixture")
+        company = Candidate(name="Example", website=source.url, domain="example.com", discovery=source)
+        link_id, = store.save_candidates(project_id, run_id, [company])
+        store.save_finding(run_id, link_id, company.name, Finding(facts=[
+            Fact(kind="offering", statement="Design classes.", evidence_note="Workshop schedule.", source=source),
+        ]))
+        store.finish(run_id, "partial", "Saved findings are available.")
+        for _ in range(2):
+            response = client.post(url + "/prototype")
+            assert response.status_code == 202
+            assert response.json() == {"status": "building", "site": None}
+        release.set()
+        for _ in range(30):
+            prototype = client.get(url).json()["prototype"]
+            if prototype["status"] != "building":
+                break
+            time.sleep(0.05)
+        assert prototype["status"] == "ready"
+        assert prototype["site"]["name"] == "Design Room"
+        assert prototype["site"]["landing"]["overview"]["title"] == "Intro workshop"
+    with TestClient(create_app(settings)) as client:
+        assert client.get(url).json()["prototype"] == prototype
+        assert client.post(url + "/prototype").json() == prototype
+    builder.assert_awaited_once()
+
+
 async def test_failed_competitor_preserves_success_and_domain_reuse(tmp_path, monkeypatch):
     store = Store(tmp_path / "db")
     store.initialize()
@@ -132,10 +197,10 @@ async def test_failed_competitor_preserves_success_and_domain_reuse(tmp_path, mo
     monkeypatch.setattr(research, "scout", AsyncMock(return_value=candidates))
     actual_research = research.research
 
-    async def partly_failing(project, candidate):
+    async def partly_failing(project, candidate, **options):
         if candidate.name == candidates[0].name:
             raise RuntimeError("source unavailable")
-        return await actual_research(project, candidate)
+        return await actual_research(project, candidate, **options)
 
     monkeypatch.setattr(research, "research", partly_failing)
     ids = store.create(request, "demo")
