@@ -37,9 +37,12 @@ One FastAPI process serves the built React app and JSON API. The browser polls p
 | `backend/launchday/store.py`, `schema.sql` | SQLite transactions, persistence, queries and schema |
 | `backend/launchday/mcp_server.py` | Read-only stdio MCP: `list_projects`, `get_project` |
 | `backend/tests/` | Backend contracts, provenance, persistence, failures and MCP tests |
-| `frontend/src/main.tsx` | App state, hash navigation, API loading and polling |
-| `frontend/src/Workspace.tsx` | Idea/location intake, project list and mode notices |
-| `frontend/src/Report.tsx` | Findings, activity, analysis and source links |
+| `frontend/src/main.tsx` | App state, hash routes (`#/`, `#/projects/{id}`, `#/library`), API loading and polling |
+| `frontend/src/Dashboard.tsx` | Idea/location bar, agent status, live feed, stage pacing over the brain |
+| `frontend/src/NeuralBrain.tsx` | Canvas particle brain; animation reacts to the run stage only (no data of its own) |
+| `frontend/src/Library.tsx` | Research library of saved projects |
+| `frontend/src/Report.tsx` | Analysis, competitor findings and source links below the dashboard |
+| `frontend/src/ui.tsx` | Shared badges, logo and project stage/count helpers |
 | `frontend/src/CompetitorMap.tsx` | Leaflet map and linked selection |
 | `frontend/src/api.ts`, `styles.css` | API/types and styling |
 | `run-demo` | Install/build frontend, then start the backend explicitly in demo mode |

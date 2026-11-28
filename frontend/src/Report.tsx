@@ -1,9 +1,9 @@
 import { useCallback, useMemo, useState } from 'react'
-import { ArrowLeft, ArrowUpRight, BookOpen, CheckCircle2, ChevronDown, Compass, MapPin, Radar, Search, Sparkles } from 'lucide-react'
+import { ArrowUpRight, MapPin } from 'lucide-react'
 import { CompetitorMap } from './CompetitorMap'
 import type { Company, Config, Fact, Insight, Project, Source } from './api'
 import { displayDate } from './api'
-import { DemoBadge, StatusPill } from './Workspace'
+import { DemoBadge, StatusPill } from './ui'
 
 const factLabels = { offering: 'Offering', location: 'Address', price: 'Price', rating: 'Rating' }
 const sourceLabels = {
@@ -51,13 +51,13 @@ function CompetitorCard({ company, index, selected, indices, onSelect }: {
 }) {
   const hasLocation = company.facts.some(fact => fact.kind === 'location')
   return (
-    <article className={'card competitor' + (selected ? ' competitor-selected' : '')} id={'competitor-' + company.id}>
+    <article className={'competitor' + (selected ? ' competitor-selected' : '')} id={'competitor-' + company.id}>
       <div className="competitor-heading">
         <span className="competitor-number" aria-hidden="true">{index + 1}</span>
         <div className="competitor-name"><h3>{company.name}</h3><a href={company.website} target="_blank" rel="noopener noreferrer">
           {company.domain}<ArrowUpRight size={13} aria-hidden="true" />
         </a></div>
-        {company.pin ? <button className="secondary locate" onClick={onSelect} aria-pressed={selected}>
+        {company.pin ? <button className="ghost-link locate" onClick={onSelect} aria-pressed={selected}>
           <MapPin size={15} aria-hidden="true" />Show on map
         </button> : <span className="location-unknown"><MapPin size={15} />{hasLocation ? 'Coordinates unverified' : 'Location unverified'}</span>}
       </div>
@@ -73,40 +73,6 @@ function CompetitorCard({ company, index, selected, indices, onSelect }: {
         {company.pin && <SourceLink source={company.pin.source} label="Coordinate source" />}
       </div>
     </article>
-  )
-}
-
-function Progress({ project }: { project: Project }) {
-  const latest = project.events.at(-1)
-  const stages = [
-    { key: 'scout', title: 'Scout market', icon: Search },
-    { key: 'research', title: 'Check sources', icon: BookOpen },
-    { key: 'analysis', title: 'Write analysis', icon: Sparkles },
-  ] as const
-  return (
-    <section className="card progress-card" aria-labelledby="progress-title">
-      <div className="section-title"><h2 id="progress-title">Research activity</h2><StatusPill status={project.status} /></div>
-      <ol className="stage-list">
-        {stages.map(({ key, title, icon: Icon }, index) => {
-          const active = project.status === 'running' && latest?.stage === key
-          const started = project.events.some(event => event.stage === key)
-          const done = started && (project.status === 'complete' || stages.slice(index + 1).some(stage =>
-            project.events.some(event => event.stage === stage.key)))
-          return <li key={key} className={active ? 'stage-active' : done ? 'stage-done' : ''}>
-            {done ? <CheckCircle2 size={17} aria-hidden="true" /> : <Icon size={17} aria-hidden="true" />}
-            {title}<span className="sr-only">{active ? ' in progress' : done ? ' complete' : ''}</span>
-          </li>
-        })}
-      </ol>
-      <p className="progress-latest" aria-live="polite">{latest?.message}</p>
-      <details>
-        <summary><ChevronDown size={15} aria-hidden="true" />Activity log</summary>
-        <ol className="events">{project.events.map(event => <li key={event.id}>
-          <time dateTime={event.at}>{new Date(event.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time>
-          <span>{event.message}</span>
-        </li>)}</ol>
-      </details>
-    </section>
   )
 }
 
@@ -132,48 +98,37 @@ export function Report({ project, config }: { project: Project; config: Config }
   }
 
   return (
-    <div className="report">
-      <a className="back" href="#/"><ArrowLeft size={16} aria-hidden="true" />New market research</a>
-      <header className="report-heading">
-        <div className="report-meta"><MapPin size={16} aria-hidden="true" />{project.location}
-          {project.mode === 'demo' && <DemoBadge />}</div>
-        <h1>{project.idea}</h1>
-        {project.mode === 'demo' && <p>Demo fixture market · New York City museums</p>}
+    <article className="report" id="report" aria-labelledby="report-title">
+      <header className="report-head">
+        <p className="report-meta"><MapPin size={14} aria-hidden="true" />{project.location}
+          <StatusPill status={project.status} />{project.mode === 'demo' && <DemoBadge />}</p>
+        <h1 id="report-title">{project.idea}</h1>
+        {project.mode === 'demo' && <p className="report-note">Demo fixture market · New York City museums. These are saved examples, not fresh research.</p>}
       </header>
-      <Progress project={project} />
-      {project.analysis && (
-        <section className="card analysis-card" aria-labelledby="analysis-title">
-          <div className="card-heading">
-            <div className="icon-box"><Radar size={20} /></div>
-            <div><h2 id="analysis-title">Market analysis</h2><p>Hypotheses drawn from the saved findings.</p></div>
-          </div>
-          <div className="analysis-content">
-            {project.analysis.gap && <div><h3>Potential market gap</h3>
-              <AnalysisNote insight={project.analysis.gap} indices={indices} openFact={openFact} /></div>}
-            {project.analysis.recommendations.length > 0 && <div><h3>What to test first</h3><ol>
-              {project.analysis.recommendations.map((item, index) => (
-                <li key={index}><AnalysisNote insight={item} indices={indices} openFact={openFact} /></li>
-              ))}
-            </ol></div>}
-          </div>
+      {project.analysis && (project.analysis.gap || project.analysis.recommendations.length > 0) && (
+        <section className="analysis" aria-labelledby="analysis-title">
+          <h2 id="analysis-title" className="sr-only">Market analysis</h2>
+          {project.analysis.gap && <div className="analysis-gap"><h3>Potential market gap</h3>
+            <AnalysisNote insight={project.analysis.gap} indices={indices} openFact={openFact} /></div>}
+          {project.analysis.recommendations.length > 0 && <div className="analysis-tests"><h3>What to test first</h3><ol>
+            {project.analysis.recommendations.map((item, index) => (
+              <li key={index}><AnalysisNote insight={item} indices={indices} openFact={openFact} /></li>
+            ))}
+          </ol></div>}
+          <p className="analysis-note">A hypothesis drawn from the saved findings, not an observed market fact.</p>
         </section>
       )}
-      {project.companies.length > 0 && <>
-        <CompetitorMap companies={project.companies} config={config} selected={selection} onSelect={selectFromMap} />
-        <section aria-labelledby="competitors-title">
-          <div className="section-title standalone-title">
-            <h2 id="competitors-title">Competitor findings</h2><p>{indices.size} findings · {pinned.length} mapped</p>
-          </div>
-          <p className="evidence-copy">Open each source to check the reported finding in context.</p>
-          <div className="competitor-list">{project.companies.map((company, index) => (
-            <CompetitorCard key={company.id} company={company} index={index} selected={selection === company.id}
-              indices={indices} onSelect={() => showMap(company.id)} />
-          ))}</div>
-        </section>
-      </>}
-      {project.status !== 'running' && project.companies.length === 0 && (
-        <div className="card report-empty"><Compass size={21} /><p>No competitor findings were saved for this run.</p></div>
-      )}
-    </div>
+      <CompetitorMap companies={project.companies} config={config} selected={selection} onSelect={selectFromMap} />
+      <section aria-labelledby="competitors-title" className="competitors">
+        <div className="section-head">
+          <h2 id="competitors-title">Competitor findings</h2>
+          <p>{indices.size} findings · {pinned.length} mapped · open each source to check it in context</p>
+        </div>
+        <div className="competitor-list">{project.companies.map((company, index) => (
+          <CompetitorCard key={company.id} company={company} index={index} selected={selection === company.id}
+            indices={indices} onSelect={() => showMap(company.id)} />
+        ))}</div>
+      </section>
+    </article>
   )
 }

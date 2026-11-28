@@ -10,7 +10,7 @@ Use Python 3.11+, [uv](https://docs.astral.sh/uv/getting-started/installation/),
 ./run-demo
 ```
 
-Open http://127.0.0.1:8000, select **Use demo example**, and start research. You can use `PORT=8001 ./run-demo` to pick another port. Every demo run uses the same New York museum fixture regardless of the submitted idea or location. The app and report show Demo. The fixture coordinates come from the linked place pages, and fixtures have no live retrieval timestamp. This mode runs without OpenAI or the geocoder. The geographic basemap still loads from OpenStreetMap over the network.
+Open http://127.0.0.1:8000, pick the **Try** example, and select **Run agents**. You can use `PORT=8001 ./run-demo` to pick another port. Every demo run uses the same New York museum fixture regardless of the submitted idea or location. The app and report show Demo. The fixture coordinates come from the linked place pages, and fixtures have no live retrieval timestamp. This mode runs without OpenAI or the geocoder. The geographic basemap still loads from OpenStreetMap over the network.
 
 `backend/.data/research.sqlite3` is shared by the API and local MCP. Reports and activity survive browser refresh and server restart. Set `RESEARCH_DB` to an absolute path to keep demo and live data in different files, or to use a temporary workspace.
 
