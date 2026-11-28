@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ArrowDownRight, ArrowRight, Code2, PanelsTopLeft } from 'lucide-react'
+import { ArrowDownRight, ArrowRight, LoaderCircle, PanelsTopLeft } from 'lucide-react'
 import { api, readableError } from './api'
 import type { Config, Project, Prototype, PrototypeSite } from './api'
+import { CodexMark } from './ui'
 import './prototype.css'
 
-export function PrototypePanel({ project, config }: { project: Project; config: Config }) {
+export type PrototypeState = ReturnType<typeof usePrototype>
+
+/** Shared MVP-website build state: the project page's top card and the MVP panel use the same instance. */
+export function usePrototype(project: Project, config: Config) {
   const [preview, setPreview] = useState(project.prototype)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
@@ -42,7 +46,12 @@ export function PrototypePanel({ project, config }: { project: Project; config: 
   const subtitle = project.status === 'running' ? 'Your site will start building when the report is ready.'
     : !reportReady ? 'A finished report with saved findings is needed to build a site.'
     : 'Live generation requires live mode and a configured Codex API key.'
+  const generate = () => { setRequesting(true); setRetry(count => count + 1) }
+  return { preview, building, failure, subtitle, canBuild, reportReady, generate }
+}
 
+export function PrototypePanel({ project, state }: { project: Project; state: PrototypeState }) {
+  const { preview, building, failure, subtitle, canBuild, reportReady, generate } = state
   return (
     <section className="prototype-pane" aria-label="Website preview">
       <div className="prototype-toolbar">
@@ -51,24 +60,18 @@ export function PrototypePanel({ project, config }: { project: Project; config: 
       </div>
       {preview?.status === 'ready' ? <SitePreview site={preview.site} location={project.location} /> : (
         <div className="prototype-placeholder">
-          <div className={'build-icon' + (building ? ' build-icon-active' : '')}><Code2 size={30} aria-hidden="true" /></div>
-          {building ? (
-            <div className="build-status" role="status">
-              <h2>Codex is building</h2>
-              <p>Turning your market report into a website.</p>
-              <div className="build-progress" role="progressbar" aria-label="Building website"><span /></div>
-            </div>
-          ) : failure ? (
+          {building ? <CodexSession project={project} /> : <div className="build-icon"><CodexMark size={30} /></div>}
+          {building ? null : failure ? (
             <div className="build-status" role="alert">
               <h2>Build unavailable</h2>
               <p>{failure}</p>
-              {canBuild && <button className="primary" onClick={() => { setRequesting(true); setRetry(retry + 1) }}>Try again</button>}
+              {canBuild && <button className="primary" onClick={generate}>Try again</button>}
             </div>
           ) : reportReady && canBuild ? (
             <div className="build-status">
               <h2>Turn this research into an MVP website</h2>
-              <p>Codex writes a landing page from the saved findings and launch plan, ready to test demand.</p>
-              <button className="primary" onClick={() => { setRequesting(true); setRetry(retry + 1) }}>
+              <p>{project.mode === 'demo' ? 'Demo mode builds a saved example page. In live mode, Codex writes it from your findings and market gap.' : 'Codex writes a landing page from your sourced findings and market gap, ready to test demand.'}</p>
+              <button className="primary" onClick={generate}>
                 Generate MVP website<ArrowRight size={17} aria-hidden="true" />
               </button>
             </div>
@@ -81,6 +84,38 @@ export function PrototypePanel({ project, config }: { project: Project; config: 
         </div>
       )}
     </section>
+  )
+}
+
+const SECTIONS = ['Hero', 'Overview', 'Benefits', 'Offer', 'Steps', 'FAQ', 'Signup']
+
+/** What the build actually sends and asks for (see backend `codex_builder.py`); no invented progress. */
+function CodexSession({ project }: { project: Project }) {
+  const facts = project.companies.reduce((total, company) => total + company.facts.length, 0)
+  const live = project.mode === 'live'
+  return (
+    <div className="codex-session" role="status">
+      <div className="codex-head">
+        <CodexMark size={26} />
+        <div><strong>{live ? 'Codex is writing your landing page' : 'Building the demo landing page'}</strong>
+          <span>{live ? 'Agent session · structured output' : 'Saved demo template · in live mode Codex writes this'}</span></div>
+        <LoaderCircle size={18} className="spin" aria-hidden="true" />
+      </div>
+      <div className="codex-block">
+        <span className="codex-label">Brief</span>
+        <ul className="codex-inputs">
+          <li>{project.idea}</li>
+          <li>{project.location}</li>
+          <li>Market gap and first test</li>
+          <li>{facts} sourced finding{facts === 1 ? '' : 's'}</li>
+        </ul>
+      </div>
+      <div className="codex-block">
+        <span className="codex-label">Writing</span>
+        <ul className="codex-sections">{SECTIONS.map(section => <li key={section}>{section}</li>)}</ul>
+      </div>
+      <p className="codex-rule">No invented prices, schedules, testimonials or traction. Unknown terms stay labelled as undecided.</p>
+    </div>
   )
 }
 

@@ -3,7 +3,9 @@ import { ArrowRight, Check, CreditCard } from 'lucide-react'
 import { api, readableError } from './api'
 import type { BillingPlan } from './api'
 
-export function BillingOffers({ plans }: { plans: BillingPlan[] }) {
+export const CHECKOUT_KEY = 'fieldwork.checkoutPlan'
+
+export function BillingOffers({ plans, intro = true, configured = true }: { plans: BillingPlan[]; intro?: boolean; configured?: boolean }) {
   const [email, setEmail] = useState('')
   const [pending, setPending] = useState('')
   const [error, setError] = useState('')
@@ -17,6 +19,7 @@ export function BillingOffers({ plans }: { plans: BillingPlan[] }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, plan_id: plan.id }),
       })
+      try { sessionStorage.setItem(CHECKOUT_KEY, plan.name) } catch { /* The return note is optional. */ }
       window.location.assign(result.checkout_url)
     } catch (failure) {
       setError(readableError(failure))
@@ -26,11 +29,11 @@ export function BillingOffers({ plans }: { plans: BillingPlan[] }) {
 
   return (
     <section className="billing-section" aria-labelledby="billing-title">
-      <div className="billing-intro">
+      {intro && <div className="billing-intro">
         <span className="billing-eyebrow">Continue building</span>
         <h2 id="billing-title">Choose a monthly plan</h2>
         <p>Your first complete project is free. Pick a plan for your next projects.</p>
-      </div>
+      </div>}
 
       <label className="billing-email-label" htmlFor="billing-email">Email for your Mollie checkout</label>
       <input className="billing-email" id="billing-email" type="email" value={email}
@@ -50,7 +53,7 @@ export function BillingOffers({ plans }: { plans: BillingPlan[] }) {
             </p>
             <p className="billing-description">{plan.description}</p>
             <button className="primary billing-action" type="button"
-              disabled={Boolean(pending) || !email.trim()}
+              disabled={!configured || Boolean(pending) || !email.trim()}
               onClick={() => void checkout(plan)}>
               {pending === plan.id ? 'Opening checkout…' : 'Choose ' + plan.name}
               <ArrowRight size={17} aria-hidden="true" />
