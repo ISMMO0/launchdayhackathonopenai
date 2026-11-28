@@ -2,17 +2,18 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, BarChart3, ChevronDown, Download, FileText, Globe2, Layers, LoaderCircle,
-  MapPin, PanelsTopLeft, Route, Users,
+  MapPin, MessagesSquare, PanelsTopLeft, Route, Users,
 } from 'lucide-react'
 import { api, displayDate, readableError } from './api'
 import type { Claim, Config, Fact, Orchestration, Point, Project, Source } from './api'
+import { ProjectChat } from './ProjectChat'
 import { PrototypePanel, usePrototype } from './PrototypePanel'
 import type { PrototypeState } from './PrototypePanel'
 import { Findings, factNumbers, openFact } from './Report'
 import { NeuralBrain } from './NeuralBrain'
 import { CodexMark, DemoBadge, StatusPill, factCount, host } from './ui'
 
-type PanelId = 'summary' | 'market' | 'plan' | 'competitors' | 'sources' | 'mvp'
+type PanelId = 'summary' | 'market' | 'plan' | 'competitors' | 'sources' | 'mvp' | 'chat'
 
 const KIND_COLORS = { offering: 'var(--research)', price: 'var(--saffron)', rating: 'var(--analysis)', location: 'var(--scout)' }
 const BASIS = { evidence: 'Evidence', recommendation: 'Recommendation', assumption: 'Assumption' }
@@ -329,6 +330,7 @@ export function ProjectPage({ project, config }: { project: Project; config: Con
   const [data, setData] = useState<Orchestration | null>(null)
   const [error, setError] = useState('')
   const [open, setOpen] = useState<Set<PanelId>>(() => new Set(['summary']))
+  const [planVersion, setPlanVersion] = useState(0)      // bumped when the chat appends a plan revision
   const numbers = useMemo(() => factNumbers(project), [project])
   const sources = useMemo(() => collectSources(project), [project])
   const prototype = usePrototype(project, config)
@@ -340,7 +342,7 @@ export function ProjectPage({ project, config }: { project: Project; config: Con
       .then(result => { setData(result); setError('') })
       .catch(failure => { if (!controller.signal.aborted) setError(readableError(failure)) })
     return () => controller.abort()
-  }, [project.id, project.status, project.plan?.revision])
+  }, [project.id, project.status, project.plan?.revision, planVersion])
 
   function toggle(id: PanelId) {
     setOpen(current => {
@@ -460,6 +462,15 @@ export function ProjectPage({ project, config }: { project: Project; config: Con
                 </li>)}</ul>
               </Block>}
               {plan.open_questions.length > 0 && <Block title="Open questions" wide><ul className="plain">{plan.open_questions.map(item => <li key={item}>{item}</li>)}</ul></Block>}
+              {(data?.plan?.research_notes?.length ?? 0) > 0 && <Block title="Supplemental research notes" wide>
+                <p className="analysis-note">Added from the project chat. These are chat answers, not verified competitor findings; a web note is an unverified hypothesis until its source is checked.</p>
+                <ul className="experiments notes">{data!.plan!.research_notes!.map(note => <li key={note.message_id}>
+                  <strong>{note.question}</strong>
+                  <p><span>{note.basis === 'web_research' ? 'Web research note (unverified hypothesis)' : 'Summary of saved findings'}</span>{note.text}</p>
+                  <p className="note-sources">{note.citations.map(citation => <a key={citation.type + citation.id} href={citation.url} target="_blank" rel="noopener noreferrer">{citation.label} · {citation.title || 'source'}</a>)}
+                    <small>added {displayDate(note.added_at)}</small></p>
+                </li>)}</ul>
+              </Block>}
             </>}
           </Panel>
 
@@ -478,6 +489,11 @@ export function ProjectPage({ project, config }: { project: Project; config: Con
           <Panel id="mvp" icon={<PanelsTopLeft size={18} />} title="MVP website" open={open.has('mvp')} onToggle={() => toggle('mvp')}
             meta={site ? `Ready · ${site.name}` : prototype.building ? 'Building…' : 'Not generated yet'}>
             <div className="project-mvp"><PrototypePanel project={project} state={prototype} /></div>
+          </Panel>
+
+          <Panel id="chat" icon={<MessagesSquare size={18} />} title="Ask about this project" open={open.has('chat')} onToggle={() => toggle('chat')}
+            meta="Answers cite saved evidence. Nothing is added to the plan unless you ask">
+            <div className="project-chat"><ProjectChat project={project} onPlanChanged={() => setPlanVersion(version => version + 1)} /></div>
           </Panel>
         </div>
       </article>

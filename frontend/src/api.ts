@@ -1,7 +1,19 @@
 export type Mode = 'demo' | 'live'
 export type Status = 'running' | 'complete' | 'partial' | 'failed' | 'interrupted'
 
+export interface BillingPlan {
+  id: string
+  name: string
+  amount: string
+  currency: string
+  interval: string
+  projects_per_month: number
+  description: string
+}
+
 export interface Config {
+  billing_configured: boolean
+  billing_plans: BillingPlan[]
   mode: Mode
   live_configured: boolean
   codex_configured: boolean
@@ -162,5 +174,18 @@ export interface Orchestration {
     gap: Point | null; positioning: Point | null; how_to_compete: Point[]; options: Option[]
     assumptions: string[]; counterevidence: Point[]
   } | null
-  plan: { revision: number; trigger: string; created_at: string; sections: PlanSections } | null
+  plan: { revision: number; trigger: string; created_at: string; sections: PlanSections; research_notes?: ResearchNote[] } | null
+}
+
+export interface Citation {
+  type: 'fact' | 'knowledge' | 'brief' | 'plan'; id: number; label: string; url: string; title: string | null; method: string; statement: string
+}
+export interface ChatMessage {
+  id: number; request_id: string; role: 'user' | 'assistant'; content: string
+  origin: 'saved_data' | 'web_research' | 'no_evidence' | 'error' | 'plan_update' | null
+  cached: boolean; citations: Citation[]; plan_revision: number | null; added_revision: number | null; created_at: string
+}
+/** A sourced chat answer the user added to the plan. It is a note, not a competitor finding. */
+export interface ResearchNote {
+  message_id: number; question: string; text: string; basis: 'saved_data' | 'web_research'; citations: Citation[]; added_at: string
 }

@@ -66,6 +66,14 @@ npm --prefix frontend run build
 
 For Vite hot reload, start the FastAPI command above on port 8000 and run `npm --prefix frontend run dev` in another terminal.
 
+## Ask about a project
+
+Open a project from the research library and scroll to **Ask about this project** at the bottom. No extra setup: the chat uses the same SQLite database and, in live mode, the same `OPENAI_API_KEY`. `OPENAI_CHAT_MODEL` (default `gpt-5.4-mini`) and `CHAT_CACHE_TTL_SECONDS` (default 86400) are optional.
+
+Each answer is labelled *From saved project data*, *New web research* or *No evidence found*, plus *Cached answer* when an identical earlier question was reused. A question costs at most two model calls: one over saved data and, only if that cannot answer, one web search limited to two tool calls. Questions about what you entered (for example your budget) or what the plan recommends are answered from the saved brief and plan, cited as *your input* or *plan hypothesis*. Sourced web notes are saved to the project and reused. **Add this answer to plan**, or typing "Add this information to the business plan", appends a new plan revision with the answer as a supplemental research note; earlier revisions stay as they were.
+
+In demo mode the chat is offline: answers come from the fictional fixtures and no web search runs. The live chat calls are covered by mocked tests only and have not been run against the real API.
+
 ## Storage and next step
 
 The MVP uses one API process with one SQLite database and a WAL. Progress and findings are committed before the API returns them. The browser polls only while it has an active run to follow. On shutdown or after a restart, unfinished runs are marked interrupted and any saved findings stay available. Starting another run is an explicit user action.
@@ -83,3 +91,14 @@ curl -s localhost:8000/api/projects/$ID/plan.md -o launch-plan.md
 ```
 
 See [docs/ORCHESTRATION.md](docs/ORCHESTRATION.md) for the workflow diagram, routes, skill map, change-detection rules, scheduling, the PostgreSQL/Aiven checkpoint setting, and what is and is not tested. The UI submits the full query to the qualifier, supports clarification answers, displays all planning stages, and links to the Markdown plan. Live OpenAI research and PostgreSQL checkpoints are untested without credentials.
+
+
+## Mollie billing
+
+The offer catalogue is defined in `backend/launchday/billing.py`: Solo is €19/month for up to 2 complete projects; Builder is €39/month for up to 6. The first project stays free through its research and generated website preview. The offer cards appear on a project page after research is complete and its prototype is ready.
+
+For a local checkout preview, set `MOLLIE_API_KEY` to a Mollie test key and `MOLLIE_LOCAL_TEST_MODE=true` in the ignored `backend/.env`. Leave `PUBLIC_APP_URL` blank for the default local port 8000, or set it to `http://127.0.0.1:<PORT>` when using another port. The app returns to localhost and omits the webhook in this mode; the test checkout does not charge real money or activate a local subscription.
+
+For hosted checkout, set the server's Mollie API key and `PUBLIC_APP_URL` to the public HTTPS app origin. The backend adds `/api/billing/webhook` to the payment and recurring subscription requests. Do not commit API keys. Billing storage is added by migration `0004_billing.sql`.
+
+Paid access, project quota enforcement, and subscription cancellation are not implemented. Keep live payments disabled until those controls and the billing flow are completed and verified.
