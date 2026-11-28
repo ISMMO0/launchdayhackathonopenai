@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client'
 import { api, readableError } from './api'
 import type { Config, Project, ProjectPage, ProjectSummary } from './api'
 import { Dashboard } from './Dashboard'
-import { Connectors } from './Connectors'
 import { Library } from './Library'
 import { ProjectPage as ProjectView } from './ProjectPage'
 import { BillingOffers } from './BillingOffers'
@@ -11,13 +10,12 @@ import { Plans } from './Plans'
 import { Logo, PoweredBy } from './ui'
 import './styles.css'
 
-type Route = { page: 'dashboard'; id: string | null } | { page: 'library' } | { page: 'project'; id: string } | { page: 'connectors' } | { page: 'billing' }
+type Route = { page: 'dashboard'; id: string | null } | { page: 'library' } | { page: 'project'; id: string } | { page: 'billing' }
 
 function currentRoute(): Route {
   if (location.hash === '#/library') return { page: 'library' }
   const project = location.hash.match(/^#\/library\/([^/]+)$/)?.[1]
   if (project) return { page: 'project', id: project }
-  if (location.hash === '#/connectors') return { page: 'connectors' }
   if (location.hash === '#/billing') return { page: 'billing' }
   return { page: 'dashboard', id: location.hash.match(/^#\/projects\/([^/]+)$/)?.[1] ?? null }
 }
@@ -129,7 +127,6 @@ function App() {
           <a href="#/library" aria-current={route.page === 'library' || route.page === 'project' ? 'page' : undefined}>
             Research library{projects.length > 0 && <span className="count">{projects.length}{hasMore ? '+' : ''}</span>}
           </a>
-          <a href="#/connectors" aria-current={route.page === 'connectors' ? 'page' : undefined}>Connectors</a>
           <a href="#/billing" aria-current={route.page === 'billing' ? 'page' : undefined}>Plans</a>
         </nav>
         <div className="topbar-status">
@@ -145,7 +142,7 @@ function App() {
         </p>
       )}
       <main>
-        {route.page === 'connectors' ? <Connectors /> : route.page === 'billing' ? <Plans config={config} /> : route.page === 'project' ? (
+        {route.page === 'billing' ? <Plans config={config} /> : route.page === 'project' ? (
           current && config ? <>
             <ProjectView key={current.id} project={current} config={config} />
             {config.billing_configured && current.status === 'complete' && current.prototype?.status === 'ready' && (

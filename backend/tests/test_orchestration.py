@@ -432,7 +432,7 @@ def test_cancel_and_explicit_resume_over_http(settings):
         assert client.post(f"{url}/resume").status_code == 409
 
 
-# ---- API compatibility, plan export, MCP-visible data ----
+# ---- API compatibility and plan export ----
 
 def test_http_demo_flow_plan_download_reload_and_history(settings):
     with TestClient(create_app(settings, research=Fake())) as client:

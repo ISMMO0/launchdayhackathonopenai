@@ -117,7 +117,6 @@ FirstLaunch runs as a small Python service serving a React application. LangGrap
 | Business-data storage | SQLite with versioned migrations |
 | Workflow checkpoints | SQLite by default; optional PostgreSQL connection, including Aiven |
 | Payments | Mollie checkout and subscription-webhook integration |
-| Agent interoperability | Local, read-only MCP server |
 
 ## Run locally
 
@@ -174,7 +173,7 @@ npm --prefix frontend run build
 ```
 
 - [AGENTS.md](AGENTS.md) — context, architecture, and working rules for teammates and coding agents.
-- [MVP.md](MVP.md) — setup, configuration, MCP, and integration details.
+- [MVP.md](MVP.md) — setup, configuration, and integration details.
 - [Orchestration guide](docs/ORCHESTRATION.md) — research stages, APIs, budgets, persistence, and refresh jobs.
 - [Website-generation skill](backend/launchday/skills/mvp-website/SKILL.md) — the runtime brief for business-specific landing pages.
 

@@ -17,7 +17,6 @@ Implemented:
 - Progress and findings persisted in SQLite, with partial failures handled per competitor.
 - Interactive competitor cards and map markers.
 - A deterministic, explicitly labeled demo and a separate OpenAI live path.
-- Local read-only MCP tools over the same database.
 - LangGraph orchestration with persistent checkpoints, versioned agent skill files, launch-plan revisions with download, clarification, resume and cancel.
 - Watcher and Upgrader jobs (API, CLI, optional scheduler that is off by default and opt-in per project).
 - A project research chat at the bottom of each project page (see "Project research chat" below).
@@ -44,8 +43,7 @@ One FastAPI process serves the built React app and JSON API. The browser polls p
 | `backend/launchday/prototype.py`, `codex_builder.py` | Persisted landing-page previews; managed Agents API returns structured copy |
 | `backend/launchday/geocode.py` | Optional exact-address geocoding and cache |
 | `backend/launchday/store.py`, `migrations/*.sql` | SQLite transactions, persistence, queries; versioned additive migrations |
-| `backend/launchday/mcp_server.py` | Read-only stdio MCP: `list_projects`, `get_project`, `list_plan_revisions`, `get_launch_plan` |
-| `backend/tests/` | Backend contracts, provenance, persistence, failures and MCP tests |
+| `backend/tests/` | Backend contracts, provenance, persistence and failure tests |
 | `frontend/src/main.tsx` | App state, hash routes (`#/`, `#/projects/{id}` live run, `#/library`, `#/library/{id}` project page), API loading and polling |
 | `frontend/src/Dashboard.tsx` | Query bar, agent status, live feed, stage pacing over the brain; a finished run links to its project page |
 | `frontend/src/NeuralBrain.tsx` | Canvas particle brain; animation reacts to the run stage only (no data of its own) |
@@ -54,7 +52,6 @@ One FastAPI process serves the built React app and JSON API. The browser polls p
 | `frontend/src/ProjectPage.tsx` | One project: competitors orbiting a small `NeuralBrain`, report title, launch-plan and MVP cards, and the project chat under them, then collapsible Summary, Map, Market data, Launch plan, Competitors, Sources and MVP panels (with supplemental research notes in the plan). Logos load from Google's favicon service, with a monogram fallback |
 | `frontend/src/ProjectChat.tsx` | Chat section of the project page: history, labels, citations, add-to-plan |
 | `frontend/src/Plans.tsx` | Plans page at `#/billing` (the Mollie return URL): plan cards from `BillingOffers`, a note after returning from checkout |
-| `frontend/src/Connectors.tsx` | Connectors page: local MCP setup snippets (no backend calls) |
 | `frontend/src/Report.tsx` | `Findings`: map plus competitor findings and source links, used on the project page |
 | `frontend/src/ui.tsx` | Shared badges, the FirstLaunch logo (a static mini brain from `brainMark` in NeuralBrain.tsx) and project stage/count helpers |
 | `frontend/src/PrototypePanel.tsx` | `usePrototype` build state shared by the project page card and panel; explicit Generate button, build polling and simulated signup |
@@ -126,7 +123,7 @@ npm --prefix frontend run typecheck
 npm --prefix frontend run build
 ```
 
-For frontend development, run FastAPI on port 8000 and `npm --prefix frontend run dev` in another terminal. See MVP.md for full live configuration and local stdio MCP setup. Keep the web app on loopback for local review; it has no application authentication. The resume, cancel, clarify, jobs, monitor and chat routes must be protected before any shared deployment.
+For frontend development, run FastAPI on port 8000 and `npm --prefix frontend run dev` in another terminal. See MVP.md for full live configuration. Keep the web app on loopback for local review; it has no application authentication. The resume, cancel, clarify, jobs, monitor and chat routes must be protected before any shared deployment.
 
 ## Team workflow
 
