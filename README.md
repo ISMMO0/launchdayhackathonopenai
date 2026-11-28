@@ -17,8 +17,9 @@ A small market research app: describe a business idea and location, research com
 - Dark research workspace, project library, and a landing-page prototype preview.
 - Watcher/Upgrader refresh jobs; optional scheduled monitoring is off by default.
 - Backend/MCP tests and a production frontend build.
+- Mollie monthly plan cards with a local test checkout path.
 
-**Current limit:** live OpenAI research and the live chat calls have not yet been verified end to end with a real API key (the chat is tested with mocked responses and the offline demo). Demo results are fixtures, not fresh research. Payments and multi-user accounts are not implemented. Live prototype generation and PostgreSQL checkpoints remain unverified. Business data currently stays in SQLite.
+**Current limit:** live OpenAI research and live chat calls have not yet been verified end to end with a real API key. Demo results are fixtures, not fresh research. Mollie checkout has test-mode wiring, but paid access, project quotas, cancellations, and multi-user accounts are not implemented. Live payments, prototype generation, and PostgreSQL checkpoints remain unverified. Business data currently stays in SQLite.
 
 ## Run the demo
 

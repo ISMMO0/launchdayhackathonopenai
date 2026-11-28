@@ -1,7 +1,19 @@
 export type Mode = 'demo' | 'live'
 export type Status = 'running' | 'complete' | 'partial' | 'failed' | 'interrupted'
 
+export interface BillingPlan {
+  id: string
+  name: string
+  amount: string
+  currency: string
+  interval: string
+  projects_per_month: number
+  description: string
+}
+
 export interface Config {
+  billing_configured: boolean
+  billing_plans: BillingPlan[]
   mode: Mode
   live_configured: boolean
   codex_configured: boolean

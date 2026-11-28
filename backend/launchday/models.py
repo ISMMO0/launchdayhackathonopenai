@@ -49,6 +49,12 @@ class ProjectInput(BaseModel):
     constraints: list[Short] = Field(default_factory=list, max_length=8)
 
 
+class CheckoutInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(min_length=3, max_length=254)
+    plan_id: Literal["solo", "builder"]
+
+
 class ModelOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

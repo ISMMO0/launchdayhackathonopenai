@@ -6,6 +6,7 @@ import { Dashboard } from './Dashboard'
 import { Connectors } from './Connectors'
 import { Library } from './Library'
 import { ProjectPage as ProjectView } from './ProjectPage'
+import { BillingOffers } from './BillingOffers'
 import { Logo } from './ui'
 import './styles.css'
 
@@ -141,7 +142,12 @@ function App() {
       )}
       <main>
         {route.page === 'connectors' ? <Connectors /> : route.page === 'project' ? (
-          current && config ? <ProjectView key={current.id} project={current} config={config} />
+          current && config ? <>
+            <ProjectView key={current.id} project={current} config={config} />
+            {config.billing_configured && current.status === 'complete' && current.prototype?.status === 'ready' && (
+              <BillingOffers plans={config.billing_plans} />
+            )}
+          </>
             : !detailError && <p className="library-state page-loading" role="status">Loading the project…</p>
         ) : route.page === 'library' ? (
           <Library projects={projects} pending={pending} hasMore={hasMore} onMore={() => loadProjects(projects.length)} />
