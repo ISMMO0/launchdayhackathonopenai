@@ -12,7 +12,7 @@ Use Python 3.11+, [uv](https://docs.astral.sh/uv/getting-started/installation/),
 
 Open http://127.0.0.1:8000, pick the **Try** example, and select **Run agents**. You can use `PORT=8001 ./run-demo` to pick another port. Coffee-shop and SaaS ideas use fictional fixtures; other ideas use the New York museum fixture. The app and report show Demo. The fixture coordinates come from the linked place pages, and fixtures have no live retrieval timestamp. This mode runs without OpenAI or the geocoder. The geographic basemap still loads from OpenStreetMap over the network.
 
-`backend/.data/research.sqlite3` is shared by the API and local MCP. Reports and activity survive browser refresh and server restart. Set `RESEARCH_DB` to an absolute path to keep demo and live data in different files, or to use a temporary workspace.
+`backend/.data/research.sqlite3` is the API's database. Reports and activity survive browser refresh and server restart. Set `RESEARCH_DB` to an absolute path to keep demo and live data in different files, or to use a temporary workspace.
 
 ## Run live research
 
@@ -44,16 +44,6 @@ For live reports, set `CODEX_API_KEY` in the ignored `backend/.env` or the serve
 
 FirstLaunch sends the business idea, location, findings and analysis to a managed Codex session. New builds include a hero, project overview, benefits, pilot offer, steps, FAQ and signup section. FirstLaunch validates the structured copy and renders it in a built-in React layout. Previously saved previews still open. The preview signup is simulated.
 
-## Connect a local MCP client
-
-Start FirstLaunch at least once to initialize its database. Configure a **stdio** MCP server with command `uv` on PATH and these arguments:
-
-```json
-["run", "--directory", "/absolute/path/to/fieldwork/backend", "--locked", "python", "-m", "launchday.mcp_server"]
-```
-
-Pass the same absolute `RESEARCH_DB` to your MCP client if the web app uses a custom database. Tools are `list_projects(limit, offset)` and `get_project(project_id)`; both query the same repository as the API. The MCP connection opens SQLite read-only and has no HTTP listener. Launch the web app on loopback for local use. The review preview should use its own demo database.
-
 ## Verify and develop
 
 ```sh
@@ -78,7 +68,7 @@ In demo mode the chat is offline: answers come from the fictional fixtures and n
 
 The MVP uses one API process with one SQLite database and a WAL. Progress and findings are committed before the API returns them. The browser polls only while it has an active run to follow. On shutdown or after a restart, unfinished runs are marked interrupted and any saved findings stay available. Starting another run is an explicit user action.
 
-For PostgreSQL, create versioned migrations from the current schema, preserve project and run UUIDs and fact/event IDs, and backfill projects, runs, companies, links, facts and events in foreign-key order. Convert embedded provenance and analysis to JSONB, reset identity sequences, and preserve unique normalized company domains. Port the transaction that admits one active run to a PostgreSQL row or advisory lock, then verify API and MCP behavior against the migrated data before switching both clients.
+For PostgreSQL, create versioned migrations from the current schema, preserve project and run UUIDs and fact/event IDs, and backfill projects, runs, companies, links, facts and events in foreign-key order. Convert embedded provenance and analysis to JSONB, reset identity sequences, and preserve unique normalized company domains. Port the transaction that admits one active run to a PostgreSQL row or advisory lock, then verify API behavior against the migrated data before switching both clients.
 
 ## Orchestration upgrade (backend)
 

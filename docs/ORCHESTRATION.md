@@ -115,7 +115,6 @@ curl -s -X POST localhost:8000/api/projects/$ID/jobs -H 'content-type: applicati
 #  "summary": {"checked": 3, "unreachable": 0, "confirmed_changes": 0, "newly_observed": 0, "reverified": 10, "eligible": 0}}
 ```
 
-MCP (read-only, additive): `list_plan_revisions`, `get_launch_plan`.
 
 CLI, from `backend/`: `uv run --locked python -m launchday.cli migrate | watch <id> | upgrade <id> | tick | plan <id> [--revision N]`.
 
@@ -145,8 +144,8 @@ Moving checkpoints does **not** move projects, facts, plans or monitoring state.
 2. Add a PostgreSQL implementation of the existing Store operations and versioned PostgreSQL migrations. SQLite SQL files and `BEGIN IMMEDIATE` must not be applied to Postgres unchanged.
 3. Map JSON payloads to JSONB, migrate in foreign-key order, reset sequences and preserve unique stage/plan keys and normalized domains.
 4. Replace SQLite admission/claim transactions with PostgreSQL row/advisory locking; test duplicate ticks, concurrent jobs and idempotent stage writes.
-5. Verify API and MCP behavior, migrations, interruption/resume and plan history against a local PostgreSQL instance, then the Aiven test database with certificate verification.
-6. Switch API, CLI and MCP together only after validation. Until then, keep one API process and durable storage for SQLite; an ephemeral container filesystem is insufficient.
+5. Verify API behavior, migrations, interruption/resume and plan history against a local PostgreSQL instance, then the Aiven test database with certificate verification.
+6. Switch API and CLI together only after validation. Until then, keep one API process and durable storage for SQLite; an ephemeral container filesystem is insufficient.
 
 ## For the UI teammate
 
@@ -159,7 +158,7 @@ A full demo-generated example is in [sample-launch-plan.md](sample-launch-plan.m
 
 ## Tested and untested
 
-Tested (44 automated tests, fakes and the demo provider, no external API calls): graph order and fan-in, concurrency cap, skills loaded and recorded, clarification, provenance validation, unknown prices/reviews, truncated/refused/incomplete/invalid responses, isolated researcher failure, partial and incomplete plans, cancel, restart and resume without duplicate writes, API and MCP compatibility, plan download and history, Watcher no-change (rewording, new retrieval time), confirmed change, currency/unit switch, unreachable data, Upgrader gap filling and bounds, job lock and HTTP resume, scheduler opt-in/due/duplicate/overlap and cancellation without stopping the scheduler, settings validation, CLI, migration of an MVP database. The unchanged frontend also passed locked installation, TypeScript checking and the production build during independent review.
+Tested (44 automated tests, fakes and the demo provider, no external API calls): graph order and fan-in, concurrency cap, skills loaded and recorded, clarification, provenance validation, unknown prices/reviews, truncated/refused/incomplete/invalid responses, isolated researcher failure, partial and incomplete plans, cancel, restart and resume without duplicate writes, API compatibility, plan download and history, Watcher no-change (rewording, new retrieval time), confirmed change, currency/unit switch, unreachable data, Upgrader gap filling and bounds, job lock and HTTP resume, scheduler opt-in/due/duplicate/overlap and cancellation without stopping the scheduler, settings validation, CLI, migration of an MVP database. The unchanged frontend also passed locked installation, TypeScript checking and the production build during independent review.
 
 The project chat adds `backend/tests/test_chat.py` (mocked provider and the offline demo): saved-data answers, brief-only and plan-only answers without a web call, ranking over all competitors, cache hit and invalidation, follow-ups, web-note persistence and reuse, unsourced or failed answers, idempotent and overlapping requests, project isolation, plan notes and the 0004 upgrade.
 

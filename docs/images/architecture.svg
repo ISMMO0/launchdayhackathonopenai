@@ -44,6 +44,6 @@
 <text x="882" y="760" class="body">Generated landing-page project</text>
 <path d="M1010 650 V700" class="line"/>
 <text x="40" y="719" class="small">CONNECTED SERVICES</text>
-<text x="40" y="750" class="body">Aiven / PostgreSQL checkpoints · Mollie payments · Read-only MCP</text>
+<text x="40" y="750" class="body">Aiven / PostgreSQL checkpoints · Mollie payments</text>
 <text x="40" y="780" class="small">Business data remains in SQLite; PostgreSQL is optional for workflow checkpoints.</text>
 </svg>
