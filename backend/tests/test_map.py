@@ -9,7 +9,7 @@ from launchday import geocode
 from launchday import plan as plans
 from launchday.config import Settings
 from launchday.demo import DemoResearch
-from launchday.geocode import Geocoder, parse_place
+from launchday.geocode import Geocoder, best_place, parse_place
 from launchday.main import create_app
 from launchday.models import Area, Strategy
 from launchday.store import Store
@@ -46,6 +46,18 @@ def test_parse_place_keeps_openstreetmap_values_and_rejects_bad_rows():
     assert parse_place(ROW | {"osm_type": "invented"}) is None
     assert parse_place(ROW | {"lat": "123"}) is None
     assert parse_place(ROW | {"geojson": {"type": "Point", "coordinates": [2.3, 48.9]}})["geojson"] is None
+
+
+def test_best_place_prefers_an_outline_over_a_point_with_the_same_name():
+    # "Paris 17e" also names a business at one address; the arrondissement outline must win.
+    point = ROW | {"osm_type": "node", "osm_id": 1, "display_name": "Paris 17e, Place Richard Baret",
+                   "geojson": {"type": "Point", "coordinates": [2.32, 48.88]}}
+    street = ROW | {"osm_type": "way", "osm_id": 2, "display_name": "Rue Lemercier",
+                    "geojson": {"type": "LineString", "coordinates": [[2.32, 48.88], [2.33, 48.89]]}}
+    assert best_place([point, ROW])["name"] == "Paris 17e, Paris, France"
+    assert best_place([point, street])["name"] == "Rue Lemercier"
+    assert best_place([point])["name"] == "Paris 17e, Place Richard Baret"
+    assert best_place([]) is None
 
 
 async def test_area_lookup_is_bounded_to_the_target_and_cached(tmp_path, monkeypatch):
