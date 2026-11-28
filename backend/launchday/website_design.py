@@ -7,6 +7,7 @@ from typing import Annotated
 from openai.lib._parsing._responses import type_to_text_format_param
 from pydantic import Field
 
+from .config import STAGE_BUDGETS
 from .live import read_output, response_sources
 from .models import ModelOutput
 from .store import now
@@ -47,13 +48,14 @@ class WebsiteDesigner:
         self.client, self.model = client, model
 
     async def prepare(self, brief: dict, bundle: dict[str, str]) -> dict:
+        tokens, seconds = STAGE_BUDGETS['website_design']
         response = await self.client.responses.create(
             model=self.model, instructions=bundle['research.md'],
             input=json.dumps(brief, ensure_ascii=False, default=str),
             text={'format': type_to_text_format_param(DesignBrief)}, reasoning={'effort': 'low'},
             tools=[{'type': 'web_search', 'search_context_size': 'low'}], tool_choice='required',
             max_tool_calls=2, include=['web_search_call.action.sources'],
-            max_output_tokens=2400, timeout=45, store=False)
+            max_output_tokens=tokens, timeout=seconds, store=False)
         design = read_output(response, DesignBrief, 'website_design').model_dump()
         sources = response_sources(response, now())
         # Never pass a fabricated reference URL to the code generator or display it as researched.

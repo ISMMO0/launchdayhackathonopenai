@@ -16,6 +16,8 @@ STAGE_BUDGETS = {
     "upgrader": (4000, 45), "analyst": (5000, 60), "strategist": (5000, 60), "planner": (12000, 120),
     # Project chat: one answer from saved data, then at most one web-search fallback.
     "chat": (900, 30), "chat_web": (1500, 45),
+    # MVP website: one reference search for art direction before the Codex build.
+    "website_design": (4000, 45),
 }
 
 
