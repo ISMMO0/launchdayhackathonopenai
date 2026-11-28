@@ -389,6 +389,32 @@ async def test_plan_only_answer_cites_the_plan_revision_as_a_hypothesis_and_no_w
     assert (await ask(store, settings, provider, project_id, "Which steps come first, exactly?"))["origin"] == "no_evidence"
 
 
+async def test_notes_added_to_the_plan_are_in_later_plan_context_and_stay_bounded(store, settings):
+    project_id, _ = await run(store, Fake())
+    provider = Scripted(saved=lambda data: ChatAnswer(answerable=True, answer="Fixture Roasters is rated highest.",
+                                                      fact_ids=[data["findings"][0]["id"]], knowledge_ids=[]))
+    first = await ask(store, settings, provider, project_id, RATING)
+    chat.add_to_plan(store, project_id, first["id"])
+    provider.saved = lambda data: ChatAnswer(answerable=True, answer="You added: " + data["launch_plan"]["research_notes"][0]["text"],
+                                             fact_ids=[], knowledge_ids=[], uses_plan=True)
+    reply = await ask(store, settings, provider, project_id, "What information did we add to the business plan?")
+    assert provider.calls == ["answer", "answer"] and "Fixture Roasters is rated highest." in reply["content"]
+    assert reply["citations"][0]["label"] == "P2"
+    assert provider.seen[-1]["launch_plan"]["research_notes"] == [{
+        "question": RATING, "text": "Fixture Roasters is rated highest.", "basis": "saved_data",
+        "cites": [first["citations"][0]["label"]], "added_at": store.get_plan(project_id)["structure"]["research_notes"][0]["added_at"]}]
+
+    provider.saved = lambda data: ChatAnswer(answerable=True, answer="Sourced.", fact_ids=[data["findings"][0]["id"]], knowledge_ids=[])
+    for number in range(chat.PLAN_NOTES + 2):                              # only the newest notes are shown
+        answer = await ask(store, settings, provider, project_id, f"Which fixture price is listed for cup size {number}?")
+        chat.add_to_plan(store, project_id, answer["id"])
+    await ask(store, settings, provider, project_id, "Which competitor publishes a loyalty scheme?")
+    shown = provider.seen[-1]
+    assert len(shown["launch_plan"]["research_notes"]) == chat.PLAN_NOTES
+    assert shown["launch_plan"]["research_notes"][-1]["question"].endswith(f"cup size {chat.PLAN_NOTES + 1}?")
+    assert len(json.dumps(shown, default=str)) <= chat.EVIDENCE_CHARS
+
+
 async def test_demo_answers_brief_and_plan_questions_offline(store, settings):
     project_id, _ = await run(store, Fake(), request=BUDGET)
     budget = await ask(store, settings, DemoChat(), project_id, "What budget did I give you?")

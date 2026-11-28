@@ -28,6 +28,7 @@ MAX_QUESTION = 500
 MAX_ANSWER = 1200
 MAX_NOTES = 4
 CONTEXT_NOTES = 20          # saved web notes shown to the model; all of them are searched
+PLAN_NOTES = 8              # newest supplemental plan notes shown to the model
 MAX_WEB_TOOL_CALLS = 2
 HISTORY_MESSAGES = 4
 EVIDENCE_CHARS = 60000
@@ -58,6 +59,8 @@ Rules:
   Never convert or rescale. If values are not comparable, list them separately instead of naming a winner.
   Name every competitor that has no such published value, and say the result covers only the others.
 - Compare published numbers exactly as stored. Never invent a price, rating, date, address or source.
+- `launch_plan.research_notes` are answers that were added to the plan from this chat; a web research note in it
+  is an unverified note, not a competitor finding.
 - Plan and strategy items are hypotheses; say so when you rely on them, and also cite the findings they list, if any.
 - If the evidence does not answer the question, set `answerable` to false and leave `answer` empty.
 - Plain text only, at most 120 words. No Markdown, HTML, code or links."""
@@ -142,7 +145,12 @@ def evidence(store: Store, project: dict, notes: list[dict]) -> dict:
     if saved:
         structure = saved["structure"]
         data["launch_plan"] = {"revision": saved["revision"], "strategy": structure.get("strategy"),
-                               "plan": structure.get("plan"), "analysis": structure.get("analysis")}
+                               "plan": structure.get("plan"), "analysis": structure.get("analysis"),
+                               # Notes added from this chat: the newest few, as text plus the labels they cite.
+                               "research_notes": [
+                                   {"question": note["question"][:300], "text": note["text"][:MAX_ANSWER], "basis": note["basis"],
+                                    "cites": [c["label"] for c in note["citations"]], "added_at": note["added_at"]}
+                                   for note in structure.get("research_notes", [])[-PLAN_NOTES:]]}
         for part in ("analysis", "plan", "strategy"):      # keep the request bounded: drop the largest parts first
             if len(json.dumps(data, default=str)) > EVIDENCE_CHARS:
                 data["launch_plan"][part] = None
