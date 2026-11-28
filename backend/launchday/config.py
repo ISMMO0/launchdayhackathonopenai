@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     openai_scout_model: str = "gpt-5.4-mini"
     openai_research_model: str = "gpt-5.4-mini"
     openai_analyst_model: str = "gpt-5.4-mini"
+    codex_api_key: SecretStr = SecretStr("")
+    codex_model: str = "gpt-6-astra"
     geocoder_url: str = ""
     geocoder_user_agent: str = ""
     map_tile_url: str = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -25,3 +27,7 @@ class Settings(BaseSettings):
     @property
     def live_configured(self) -> bool:
         return bool(self.openai_api_key.get_secret_value().strip())
+
+    @property
+    def codex_configured(self) -> bool:
+        return self.research_mode == "live" and bool(self.codex_api_key.get_secret_value().strip())

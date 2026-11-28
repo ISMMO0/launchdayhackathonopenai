@@ -7,6 +7,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .models import AnalystOutput, Candidate, Finding, Mode, Pin, ProjectInput, Status
+from .prototype import PrototypeSite
 
 SUMMARY = """
 SELECT p.*, r.id AS run_id, r.mode, r.status, r.started_at, r.finished_at, r.message
@@ -133,6 +134,30 @@ class Store:
             rows = db.execute("SELECT id FROM runs WHERE status = 'running'").fetchall()
             for row in rows:
                 self._finish(db, row["id"], "interrupted", "The server stopped during research. Saved findings are available.", None)
+            db.execute("UPDATE prototypes SET status = 'failed' WHERE status = 'building'")
+
+    def get_prototype(self, project_id: str) -> dict | None:
+        with self.connect() as db:
+            row = db.execute("SELECT status, site FROM prototypes WHERE project_id = ?", (project_id,)).fetchone()
+            if row is None:
+                return None
+            return {"status": row["status"], "site": json.loads(row["site"]) if row["site"] else None}
+
+    def start_prototype(self, project_id: str) -> bool:
+        with self.connect(write=True) as db:
+            result = db.execute(
+                """INSERT INTO prototypes (project_id, status) VALUES (?, 'building')
+                ON CONFLICT(project_id) DO UPDATE SET status = 'building'
+                WHERE prototypes.status = 'failed'""", (project_id,),
+            )
+            return result.rowcount == 1
+
+    def finish_prototype(self, project_id: str, site: PrototypeSite | None) -> None:
+        with self.connect(write=True) as db:
+            db.execute(
+                "UPDATE prototypes SET status = ?, site = ? WHERE project_id = ? AND status = 'building'",
+                ("ready" if site else "failed", site.model_dump_json() if site else None, project_id),
+            )
 
     def list_projects(self, limit: int = 25, offset: int = 0) -> list[dict]:
         with self.connect() as db:

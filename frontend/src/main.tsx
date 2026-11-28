@@ -5,6 +5,7 @@ import { api, readableError } from './api'
 import type { Config, Project, ProjectPage, ProjectSummary } from './api'
 import { DemoBadge, Hero, ModeNotice, ProjectList, Workspace } from './Workspace'
 import { Report } from './Report'
+import { PrototypePanel } from './PrototypePanel'
 import './styles.css'
 
 function currentProject() {
@@ -114,18 +115,27 @@ function App() {
         {!id && <Hero />}
         {!id && config && <ModeNotice config={config} />}
         {configError && <p role="alert" className="banner-error">{configError} <button className="text-button" onClick={() => setAttempt(attempt + 1)}>Retry</button></p>}
-        <div className="workspace-grid">
-          {id ? (
-            <div>
-              {detailError && <p role="alert" className="banner-error">{detailError} <button className="text-button" onClick={() => setAttempt(attempt + 1)}>Retry</button></p>}
-              {project?.id === id && config ? <Report key={id} project={project} config={config} /> : !detailError && <p role="status" className="card list-state">Loading report…</p>}
+        {id ? (
+          <>
+            {detailError && <p role="alert" className="banner-error">{detailError} <button className="text-button" onClick={() => setAttempt(attempt + 1)}>Retry</button></p>}
+            {project?.id === id && config ? (
+              <div key={id} className="project-desk">
+                <aside className="report-pane" aria-label="Market report" tabIndex={0}>
+                  <Report project={project} config={config} />
+                </aside>
+                <PrototypePanel project={project} config={config} />
+              </div>
+            ) : !detailError && <p role="status" className="card list-state">Loading report…</p>}
+          </>
+        ) : (
+          <div className="workspace-grid">
+            <Workspace config={config} onCreated={onCreated} />
+            <div className="sidebar">
+              {listError && <p className="banner-error" role="alert">{listError} <button className="text-button" onClick={() => loadProjects()}>Retry</button></p>}
+              <ProjectList projects={projects} pending={pending} hasMore={hasMore} onMore={() => loadProjects(projects.length)} />
             </div>
-          ) : <Workspace config={config} onCreated={onCreated} />}
-          <div className="sidebar">
-            {listError && <p className="banner-error" role="alert">{listError} <button className="text-button" onClick={() => loadProjects()}>Retry</button></p>}
-            <ProjectList projects={projects} pending={pending} hasMore={hasMore} selected={id} onMore={() => loadProjects(projects.length)} />
           </div>
-        </div>
+        )}
       </main>
     </>
   )

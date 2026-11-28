@@ -54,5 +54,10 @@ CREATE TABLE IF NOT EXISTS geocodes (
     result TEXT,
     checked_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS prototypes (
+    project_id TEXT PRIMARY KEY REFERENCES projects(id),
+    status TEXT NOT NULL CHECK (status IN ('building', 'ready', 'failed')),
+    site TEXT
+);
 CREATE INDEX IF NOT EXISTS facts_link ON facts(link_id);
 CREATE INDEX IF NOT EXISTS events_run ON events(run_id, id);

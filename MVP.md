@@ -36,6 +36,14 @@ Live pins require optional geocoding. Configure `GEOCODER_URL` with the absolute
 
 Operators choosing the public OpenStreetMap Foundation geocoder must read its [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/). The integration is for occasional founder-initiated research with public business addresses. It sends at most one geocoding request per second across the running app, identifies the app, caches returned results in SQLite, and allows changing the endpoint. Use a compatible private endpoint if public service terms or traffic limits do not fit your use. The default Leaflet basemap displays attribution and uses browser tile caching. Change `MAP_TILE_URL` and `MAP_TILE_ATTRIBUTION` together if switching providers, and follow the provider's tile policy. [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/)
 
+## Build a website from a report
+
+Opening a finished report with saved findings starts a website build. Fieldwork shows its progress and saves the resulting preview beside the report. Demo projects build locally.
+
+For live reports, set `CODEX_API_KEY` in the ignored `backend/.env` or the server environment, then restart Fieldwork in live mode. Use a Platform application key with `api.agents.read`, `api.agents.write`, and `api.responses.write` access. `CODEX_MODEL` selects the model for this step. `OPENAI_API_KEY` powers Scout, Researchers and Analyst independently. [Agents API quickstart](https://developers.openai.com/api/docs/guides/agents-api/quickstart)
+
+Fieldwork sends the business idea, location, findings and analysis to a managed Codex session. It validates the structured website copy and renders it in a built-in React layout. The preview signup is simulated.
+
 ## Connect a local MCP client
 
 Start Fieldwork at least once to initialize its database. Configure a **stdio** MCP server with command `uv` on PATH and these arguments:

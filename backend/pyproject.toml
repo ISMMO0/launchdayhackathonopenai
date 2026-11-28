@@ -5,6 +5,7 @@ requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.121,<1",
     "httpx>=0.28,<1",
+    "httpx-sse>=0.4,<1",
     "mcp>=1.23,<2",
     "openai>=2.8,<3",
     "pydantic-settings>=2.11,<3",
