@@ -21,11 +21,20 @@ const PLANNED = [
   { name: 'Planner', role: 'Turns findings into a launch plan' },
 ]
 const EXAMPLES = {
-  demo: [{ idea: 'A hands-on design workshop gallery', location: 'New York City, USA', label: 'Design workshop gallery in New York' }],
+  demo: [{ query: 'A hands-on design workshop gallery in New York City', label: 'Design workshop gallery in New York' }],
   live: [
-    { idea: 'A specialty coffee shop', location: 'Paris 17e, France', label: 'Coffee shop in Paris 17e' },
-    { idea: 'A dating app for young professionals', location: 'Paris, France', label: 'Dating app in Paris' },
+    { query: 'I want to open a specialty coffee shop in Paris 17e', label: 'Coffee shop in Paris 17e' },
+    { query: 'A dating app for young professionals in Paris', label: 'Dating app in Paris' },
   ],
+}
+
+/** Splits "a coffee shop in Paris 17e" at its last place word into the idea and location the API expects. */
+export function splitQuery(query: string) {
+  const text = query.trim().replace(/\s+/g, ' ').replace(/[.!?]+$/, '')
+  const match = text.match(/^(.*\S)\s+(?:in|à|en|near|around)\s+([^\s].*)$/i)
+  if (!match) return null
+  const location = match[2].replace(/^(?:the)\s+/i, '')
+  return { idea: match[1].replace(/^(?:(?:i want to|i'd like to|i would like to|i'm going to)\s+)?(?:open|start|launch|build|create)\s+/i, ''), location }
 }
 const MIN_DWELL = 2400
 const running = (stage: Stage) => stage === 'scout' || stage === 'research' || stage === 'analysis'
@@ -171,8 +180,7 @@ function LiveFeed({ project }: { project: Project | null }) {
 }
 
 function Composer({ config, busy, onCreated }: { config: Config | null; busy: boolean; onCreated: (id: string) => void }) {
-  const [idea, setIdea] = useState('')
-  const [location, setLocation] = useState('')
+  const [query, setQuery] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const unavailable = !config || (config.mode === 'live' && !config.live_configured)
@@ -180,17 +188,18 @@ function Composer({ config, busy, onCreated }: { config: Config | null; busy: bo
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
-    if (idea.trim().length < 5) return setError('Describe the business in at least five characters.')
-    if (location.trim().length < 2) return setError('Add a location, such as a city or district.')
+    const parts = splitQuery(query)
+    if (!parts) return setError('Say where, too: end with “in” and a city or district, e.g. “… in Paris 17e”.')
+    if (parts.idea.length < 5) return setError('Describe the business in a few more words.')
+    if (parts.location.length < 2) return setError('Add a city or district after “in”.')
     setPending(true)
     try {
       const project = await api<{ id: string }>('/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idea, location }),
+        body: JSON.stringify(parts),
       })
-      setIdea('')
-      setLocation('')
+      setQuery('')
       onCreated(project.id)
     } catch (failure) {
       setError(readableError(failure))
@@ -203,14 +212,9 @@ function Composer({ config, busy, onCreated }: { config: Config | null; busy: bo
     <div className="composer">
       <form className="ask" onSubmit={submit}>
         <Search size={19} className="ask-icon" aria-hidden="true" />
-        <label className="sr-only" htmlFor="idea">Business idea</label>
-        <input id="idea" className="ask-idea" value={idea} onChange={event => setIdea(event.target.value)}
-          maxLength={400} autoComplete="off" placeholder="Describe your business idea" />
-        <span className="ask-divider" aria-hidden="true" />
-        <MapPin size={16} className="ask-pin" aria-hidden="true" />
-        <label className="sr-only" htmlFor="location">Location</label>
-        <input id="location" className="ask-location" value={location} onChange={event => setLocation(event.target.value)}
-          maxLength={160} autoComplete="off" placeholder="City or district" />
+        <label className="sr-only" htmlFor="idea">Business idea and location</label>
+        <input id="idea" className="ask-idea" value={query} onChange={event => { setQuery(event.target.value); setError('') }}
+          maxLength={560} autoComplete="off" placeholder="Describe your business and where, e.g. “a coffee shop in Paris 17e”" />
         <button className="primary" disabled={pending || busy || unavailable}>
           {pending ? 'Starting…' : 'Run agents'}<ArrowRight size={17} aria-hidden="true" />
         </button>
@@ -222,7 +226,7 @@ function Composer({ config, busy, onCreated }: { config: Config | null; busy: bo
           : config && <div className="examples"><span>Try</span>
             {EXAMPLES[config.mode].map(example => (
               <button key={example.label} type="button" className="chip"
-                onClick={() => { setIdea(example.idea); setLocation(example.location); setError('') }}>{example.label}</button>
+                onClick={() => { setQuery(example.query); setError('') }}>{example.label}</button>
             ))}
             {config.mode === 'demo' && <span className="ask-note">Demo mode returns the same saved museum example for any idea.</span>}
           </div>}
