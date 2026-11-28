@@ -3,6 +3,8 @@
 The model (or demo template) proposes; this module decides what is kept. Any item that cites a fact
 ID that is not stored for the project is dropped, and so is any evidence-based item that cites none.
 """
+import copy
+
 from .models import AnalystOutput, Claim, Experiment, Insight, MarketAnalysis, Option, PlanDraft, Point, Strategy
 
 CLAIM_LISTS = (
@@ -158,6 +160,19 @@ def _observed(fact: dict) -> str:
     if source.get("retrieved_at"):
         return f"retrieved {source['retrieved_at'][:10]}"
     return "fixture, no retrieval time" if source["method"] == "demo_fixture" else "time not recorded"
+
+
+NOTE_LABELS = {"saved_data": "Summary of saved findings (chat answer)",
+               "web_research": "Web research note (unverified hypothesis, not a competitor finding)"}
+
+
+def add_note(structure: dict, note: dict, revision: int, created: str) -> tuple[str, dict, str]:
+    """A new plan structure equal to the previous one plus one chat note. Nothing else is rewritten."""
+    summary = f"Added a supplemental research note from the project chat ({NOTE_LABELS[note['basis']].lower()})."
+    new = copy.deepcopy(structure) | {
+        "revision": revision, "created_at": created, "trigger": "chat", "change_summary": [summary],
+        "research_notes": [*structure.get("research_notes", []), note]}
+    return render_markdown(new), new, summary
 
 
 def render_markdown(s: dict) -> str:
@@ -327,6 +342,17 @@ def render_markdown(s: dict) -> str:
     if strategy["assumptions"]:
         section("Assumptions")
         out.extend(f"- {item}" for item in strategy["assumptions"])
+
+    if s.get("research_notes"):
+        section("Supplemental research notes")
+        out.extend(["Added on request from the project chat. Each note is a chat answer, not a verified competitor "
+                    "finding: a web note is an unverified hypothesis until its source is opened and checked.", ""])
+        for note in s["research_notes"]:
+            label = NOTE_LABELS.get(note["basis"], NOTE_LABELS["web_research"])
+            sources = " ".join(f"[{_cell(c['label'])}: {_cell(c.get('title') or 'source')}]({c['url']})"
+                               for c in note["citations"])
+            out.extend([f"- **Question:** {_cell(note['question'])}", f"  - **{label}:** {_cell(note['text'])}",
+                        f"  - **Sources:** {sources} · added {note['added_at'][:10]}"])
 
     out.extend(["", "## Evidence appendix", "",
                 "Every citation above links to the stored fact below. Method shows how the source reached the app.", "",
