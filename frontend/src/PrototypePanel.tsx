@@ -23,7 +23,6 @@ export function PrototypePanel({ project, config }: { project: Project; config: 
       try {
         const generate = () => api<Prototype>(path + '/prototype', { method: 'POST', signal })
         let next = start ? await generate() : (await api<Project>(path, { signal })).prototype
-        if (!next && canBuild) next = await generate()
         if (signal.aborted) return
         setPreview(next)
         setError('')
@@ -38,7 +37,7 @@ export function PrototypePanel({ project, config }: { project: Project; config: 
     return () => { controller.abort(); clearTimeout(timer) }
   }, [canBuild, path, reportReady, retry])
 
-  const building = requesting || (!error && reportReady && (preview?.status === 'building' || (!preview && canBuild)))
+  const building = requesting || (!error && reportReady && preview?.status === 'building')
   const failure = error || (preview?.status === 'failed' ? 'The build was interrupted or could not finish.' : '')
   const subtitle = project.status === 'running' ? 'Your site will start building when the report is ready.'
     : !reportReady ? 'A finished report with saved findings is needed to build a site.'
@@ -47,7 +46,7 @@ export function PrototypePanel({ project, config }: { project: Project; config: 
   return (
     <section className="prototype-pane" aria-label="Website preview">
       <div className="prototype-toolbar">
-        <span><PanelsTopLeft size={17} aria-hidden="true" />Website preview</span>
+        <span><PanelsTopLeft size={17} aria-hidden="true" />MVP website</span>
         {preview?.status === 'ready' && <span className="prototype-ready" role="status">Ready</span>}
       </div>
       {preview?.status === 'ready' ? <SitePreview site={preview.site} location={project.location} /> : (
@@ -64,6 +63,14 @@ export function PrototypePanel({ project, config }: { project: Project; config: 
               <h2>Build unavailable</h2>
               <p>{failure}</p>
               {canBuild && <button className="primary" onClick={() => { setRequesting(true); setRetry(retry + 1) }}>Try again</button>}
+            </div>
+          ) : reportReady && canBuild ? (
+            <div className="build-status">
+              <h2>Turn this research into an MVP website</h2>
+              <p>Codex writes a landing page from the saved findings and launch plan, ready to test demand.</p>
+              <button className="primary" onClick={() => { setRequesting(true); setRetry(retry + 1) }}>
+                Generate MVP website<ArrowRight size={17} aria-hidden="true" />
+              </button>
             </div>
           ) : (
             <div className="build-status">

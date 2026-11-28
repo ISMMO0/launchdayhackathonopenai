@@ -243,3 +243,29 @@
 @media (prefers-reduced-motion: reduce) {
   .build-icon-active, .build-progress span { animation: none; }
 }
+
+/* Adapt the preview split to the integrated dark agent workspace. */
+.project-desk {
+  --border: var(--line);
+  --surface: #0b0b0f;
+  --accent: var(--iris);
+  --text-muted: var(--ash);
+  width: min(calc(100% - 48px), 1640px);
+  margin: 40px auto 80px;
+}
+.report-pane .report { width: 100%; margin: 0; padding: 8px 0 40px; }
+.report-pane .report-head h1 { font-size: clamp(24px, 2.2vw, 35px); }
+.prototype-placeholder { color: #2d153d; }
+.prototype-placeholder .build-status p { color: #66566f; }
+.clarification-form { display: grid; gap: 14px; margin-top: 18px; }
+.clarification-form label { display: grid; gap: 8px; color: var(--ink); font-size: 14px; }
+.clarification-form input { min-width: 0; width: 100%; padding: 10px; color: var(--ink); background: #15151a; border: 1px solid var(--line); border-radius: 8px; }
+@media (max-width: 850px) { .project-desk { width: calc(100% - 32px); } }
+
+/* Report typography follows the available pane width. */
+.report-pane .analysis { grid-template-columns: minmax(0, 1fr); gap: 28px; margin-top: 32px; padding-top: 28px; }
+.report-pane .analysis-gap > p { font-size: 18px; line-height: 1.45; }
+.report-pane .analysis-tests p { font-size: 15px; }
+.report-pane .facts { grid-template-columns: minmax(0, 1fr); margin-left: 0; gap: 20px; }
+.report-pane .competitor-heading { grid-template-columns: 28px minmax(0, 1fr); gap: 10px; }
+.report-pane .competitor-heading > :last-child { grid-column: 2; }

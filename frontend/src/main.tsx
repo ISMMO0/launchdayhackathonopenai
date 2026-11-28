@@ -1,19 +1,27 @@
 import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Compass } from 'lucide-react'
 import { api, readableError } from './api'
 import type { Config, Project, ProjectPage, ProjectSummary } from './api'
-import { DemoBadge, Hero, ModeNotice, ProjectList, Workspace } from './Workspace'
-import { Report } from './Report'
-import { PrototypePanel } from './PrototypePanel'
+import { Dashboard } from './Dashboard'
+import { Connectors } from './Connectors'
+import { Library } from './Library'
+import { ProjectPage as ProjectView } from './ProjectPage'
+import { Logo } from './ui'
 import './styles.css'
 
-function currentProject() {
-  return location.hash.match(/^#\/projects\/([^/]+)$/)?.[1] ?? null
+type Route = { page: 'dashboard'; id: string | null } | { page: 'library' } | { page: 'project'; id: string } | { page: 'connectors' }
+
+function currentRoute(): Route {
+  if (location.hash === '#/library') return { page: 'library' }
+  const project = location.hash.match(/^#\/library\/([^/]+)$/)?.[1]
+  if (project) return { page: 'project', id: project }
+  if (location.hash === '#/connectors') return { page: 'connectors' }
+  return { page: 'dashboard', id: location.hash.match(/^#\/projects\/([^/]+)$/)?.[1] ?? null }
 }
 
 function App() {
-  const [id, setId] = useState(currentProject)
+  const [route, setRoute] = useState(currentRoute)
+  const id = route.page === 'dashboard' || route.page === 'project' ? route.id : null
   const [config, setConfig] = useState<Config | null>(null)
   const [configError, setConfigError] = useState('')
   const [project, setProject] = useState<Project | null>(null)
@@ -46,8 +54,10 @@ function App() {
 
   useEffect(() => {
     function navigate() {
-      setId(currentProject())
-      setProject(null)
+      const next = currentRoute()
+      setRoute(next)
+      // Dashboard → library keeps the same project id, so keep it loaded instead of waiting for a refetch.
+      setProject(loaded => 'id' in next && loaded?.id === next.id ? loaded : null)
       setDetailError('')
       window.scrollTo(0, 0)
     }
@@ -98,44 +108,46 @@ function App() {
   }, [id, projects])
 
   function onCreated(projectId: string) {
+    setAttempt(value => value + 1)
     location.hash = '/projects/' + projectId
     void loadProjects()
   }
 
+  const running = projects.some(row => row.status === 'running')
+  const current = project?.id === id ? project : null
+  const errors = [configError, detailError, listError].filter(Boolean)
+
   return (
     <>
       <header className="topbar">
-        <div className="topbar-inner">
-          <a className="brand" href="#/" aria-label="Fieldwork home"><span><Compass size={20} aria-hidden="true" /></span>Fieldwork</a>
-          <span className="brand-description">Market research</span>
-          {config?.mode === 'demo' && <DemoBadge />}
+        <a className="brand" href="#/" aria-label="Fieldwork dashboard"><Logo />Fieldwork</a>
+        <nav className="tabs" aria-label="Main">
+          <a href="#/" aria-current={route.page === 'dashboard' ? 'page' : undefined}>Dashboard</a>
+          <a href="#/library" aria-current={route.page === 'library' || route.page === 'project' ? 'page' : undefined}>
+            Research library{projects.length > 0 && <span className="count">{projects.length}{hasMore ? '+' : ''}</span>}
+          </a>
+          <a href="#/connectors" aria-current={route.page === 'connectors' ? 'page' : undefined}>Connectors</a>
+        </nav>
+        <div className="topbar-status">
+          <span className={'pulse' + (running ? ' is-live' : '')} aria-hidden="true" />
+          {running ? 'Agents working' : 'Agents on standby'}
+          {config && <span className="mode-badge">{config.mode === 'demo' ? 'Demo data' : 'Live research'}</span>}
         </div>
       </header>
-      <main className={'shell' + (id ? ' report-shell' : '')}>
-        {!id && <Hero />}
-        {!id && config && <ModeNotice config={config} />}
-        {configError && <p role="alert" className="banner-error">{configError} <button className="text-button" onClick={() => setAttempt(attempt + 1)}>Retry</button></p>}
-        {id ? (
-          <>
-            {detailError && <p role="alert" className="banner-error">{detailError} <button className="text-button" onClick={() => setAttempt(attempt + 1)}>Retry</button></p>}
-            {project?.id === id && config ? (
-              <div key={id} className="project-desk">
-                <aside className="report-pane" aria-label="Market report" tabIndex={0}>
-                  <Report project={project} config={config} />
-                </aside>
-                <PrototypePanel project={project} config={config} />
-              </div>
-            ) : !detailError && <p role="status" className="card list-state">Loading report…</p>}
-          </>
-        ) : (
-          <div className="workspace-grid">
-            <Workspace config={config} onCreated={onCreated} />
-            <div className="sidebar">
-              {listError && <p className="banner-error" role="alert">{listError} <button className="text-button" onClick={() => loadProjects()}>Retry</button></p>}
-              <ProjectList projects={projects} pending={pending} hasMore={hasMore} onMore={() => loadProjects(projects.length)} />
-            </div>
-          </div>
-        )}
+      {errors.length > 0 && (
+        <p role="alert" className="banner-error">{errors[0]}
+          <button className="ghost-link" onClick={() => { setAttempt(attempt + 1); void loadProjects() }}>Retry</button>
+        </p>
+      )}
+      <main>
+        {route.page === 'connectors' ? <Connectors /> : route.page === 'project' ? (
+          current && config ? <ProjectView key={current.id} project={current} config={config} />
+            : !detailError && <p className="library-state page-loading" role="status">Loading the project…</p>
+        ) : route.page === 'library' ? (
+          <Library projects={projects} pending={pending} hasMore={hasMore} onMore={() => loadProjects(projects.length)} />
+        ) : <>
+          <Dashboard config={config} project={current} projectId={id} projects={projects} onCreated={onCreated} />
+        </>}
       </main>
     </>
   )

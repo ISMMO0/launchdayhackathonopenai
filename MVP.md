@@ -10,7 +10,7 @@ Use Python 3.11+, [uv](https://docs.astral.sh/uv/getting-started/installation/),
 ./run-demo
 ```
 
-Open http://127.0.0.1:8000, select **Use demo example**, and start research. You can use `PORT=8001 ./run-demo` to pick another port. Every demo run uses the same New York museum fixture regardless of the submitted idea or location. The app and report show Demo. The fixture coordinates come from the linked place pages, and fixtures have no live retrieval timestamp. This mode runs without OpenAI or the geocoder. The geographic basemap still loads from OpenStreetMap over the network.
+Open http://127.0.0.1:8000, pick the **Try** example, and select **Run agents**. You can use `PORT=8001 ./run-demo` to pick another port. Coffee-shop and SaaS ideas use fictional fixtures; other ideas use the New York museum fixture. The app and report show Demo. The fixture coordinates come from the linked place pages, and fixtures have no live retrieval timestamp. This mode runs without OpenAI or the geocoder. The geographic basemap still loads from OpenStreetMap over the network.
 
 `backend/.data/research.sqlite3` is shared by the API and local MCP. Reports and activity survive browser refresh and server restart. Set `RESEARCH_DB` to an absolute path to keep demo and live data in different files, or to use a temporary workspace.
 
@@ -26,7 +26,7 @@ uv run --directory backend --locked uvicorn launchday.main:app --host 127.0.0.1 
 
 The app defaults to live. A missing key disables the form and returns HTTP 503 on a research request. The backend uses the official OpenAI Python SDK and Responses API. The default `gpt-5.4-mini` supports Responses, hosted `web_search`, and structured outputs. Override the model for each stage through `OPENAI_SCOUT_MODEL`, `OPENAI_RESEARCH_MODEL`, or `OPENAI_ANALYST_MODEL`. Stage calls use low reasoning effort. Live credentials are needed to verify the hosted integration end to end. [Model capabilities](https://developers.openai.com/api/docs/models/gpt-5.4-mini) · [Web search](https://developers.openai.com/api/docs/guides/tools-web-search) · [Structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
 
-Only one run can be active at a time. Each run makes at most seven Responses calls, with at most three active researchers and at most three hosted tool calls per search response. SDK retries are off. The idea and location are sent to OpenAI in live mode. Use public market descriptions that you are comfortable sharing with the service.
+Only one run can be active at a time. Each run makes at most ten Responses calls, with at most three active researchers and at most three hosted tool calls per search response. SDK retries are off. The idea and location are sent to OpenAI in live mode. Use public market descriptions that you are comfortable sharing with the service.
 
 A finding's source URL must match a URL reported by OpenAI for that research response. The app records whether OpenAI reported opening the page or surfaced the URL in search, and the time that evidence reached the app. It stores a source-provided date only when reported. Evidence notes are model paraphrases. Read the linked page to check each claim, especially prices and ratings that can change. Analysis links back to stored findings and can be missing when evidence is sparse.
 
@@ -71,3 +71,15 @@ For Vite hot reload, start the FastAPI command above on port 8000 and run `npm -
 The MVP uses one API process with one SQLite database and a WAL. Progress and findings are committed before the API returns them. The browser polls only while it has an active run to follow. On shutdown or after a restart, unfinished runs are marked interrupted and any saved findings stay available. Starting another run is an explicit user action.
 
 For PostgreSQL, create versioned migrations from the current schema, preserve project and run UUIDs and fact/event IDs, and backfill projects, runs, companies, links, facts and events in foreign-key order. Convert embedded provenance and analysis to JSONB, reset identity sequences, and preserve unique normalized company domains. Port the transaction that admits one active run to a PostgreSQL row or advisory lock, then verify API and MCP behavior against the migrated data before switching both clients.
+
+## Orchestration upgrade (backend)
+
+The backend now runs an explicit LangGraph workflow (Qualifier → Scout → parallel Researchers → Analyst → Strategist → Planner) and saves a detailed launch-plan Markdown as a downloadable revision. Watcher and Upgrader jobs refresh evidence through the API or CLI; scheduling is off by default and opt-in per project.
+
+```sh
+curl -s -X POST localhost:8000/api/projects -H 'content-type: application/json' \
+  -d '{"idea": "I want to open a coffee shop", "location": "Lyon"}'
+curl -s localhost:8000/api/projects/$ID/plan.md -o launch-plan.md
+```
+
+See [docs/ORCHESTRATION.md](docs/ORCHESTRATION.md) for the workflow diagram, routes, skill map, change-detection rules, scheduling, the PostgreSQL/Aiven checkpoint setting, and what is and is not tested. The UI submits the full query to the qualifier, supports clarification answers, displays all planning stages, and links to the Markdown plan. Live OpenAI research and PostgreSQL checkpoints are untested without credentials.

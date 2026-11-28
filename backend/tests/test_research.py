@@ -110,7 +110,7 @@ def test_demo_is_explicit_and_survives_app_restart(tmp_path):
         assert client.post("/api/projects", json=PROJECT).status_code == 409
         url = running.headers["Location"]
         assert client.get(url).json()["events"][0]["message"] == "Research started."
-        for _ in range(60):
+        for _ in range(150):
             result = client.get(url).json()
             if result["status"] != "running":
                 break
@@ -197,10 +197,10 @@ async def test_failed_competitor_preserves_success_and_domain_reuse(tmp_path, mo
     monkeypatch.setattr(research, "scout", AsyncMock(return_value=candidates))
     actual_research = research.research
 
-    async def partly_failing(project, candidate):
+    async def partly_failing(project, candidate, **options):
         if candidate.name == candidates[0].name:
             raise RuntimeError("source unavailable")
-        return await actual_research(project, candidate)
+        return await actual_research(project, candidate, **options)
 
     monkeypatch.setattr(research, "research", partly_failing)
     ids = store.create(request, "demo")
