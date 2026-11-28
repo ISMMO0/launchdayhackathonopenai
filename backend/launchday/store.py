@@ -1,3 +1,4 @@
+import hashlib
 import json
 import sqlite3
 from collections.abc import Callable, Iterator
@@ -30,6 +31,20 @@ class RunInProgress(Exception):
 
 class JobInProgress(Exception):
     pass
+
+
+class PlanNoteError(Exception):
+    """A chat answer cannot be added to the plan. `code` is one of: not_found, unsupported, no_plan."""
+
+    def __init__(self, code: str, detail: str):
+        super().__init__(detail)
+        self.code, self.detail = code, detail
+
+
+# plan_revisions.trigger keeps its original CHECK (migration 0002 is never edited), so a revision
+# made from the chat is stored as 'upgrade' with a `chat:<message id>` source and reported as 'chat'.
+PLAN_TRIGGER = "CASE WHEN source_id LIKE 'chat:%' THEN 'chat' ELSE trigger END AS trigger"
+ANSWER_ORIGINS = ("saved_data", "web_research")
 
 
 def _json(value: str | None):
@@ -351,7 +366,7 @@ class Store:
     # ---- launch plan revisions ----
 
     def save_plan(self, project_id: str, run_id: str, source_id: str, trigger: str,
-                  build: Callable[[int, str], tuple[str, dict, str | None, dict]], meta: dict | None = None) -> int:
+                  build: Callable[[int, str, list], tuple[str, dict, str | None, dict]], meta: dict | None = None) -> int:
         """Append a plan revision. One revision per run or job (`source_id`); earlier revisions are never touched."""
         job_id = source_id if source_id != run_id else None
         with self.connect(write=True) as db:
@@ -361,7 +376,11 @@ class Store:
             revision = db.execute("SELECT COALESCE(MAX(revision), 0) + 1 FROM plan_revisions WHERE project_id = ?",
                                   (project_id,)).fetchone()[0]
             created = now().isoformat()
-            markdown, structure, change_summary, provenance = build(revision, created)
+            previous = db.execute("SELECT structure FROM plan_revisions WHERE project_id = ? ORDER BY revision DESC LIMIT 1",
+                                  (project_id,)).fetchone()
+            # Notes added from the project chat are retained by every later revision.
+            notes = (_json(previous["structure"]) or {}).get("research_notes", []) if previous else []
+            markdown, structure, change_summary, provenance = build(revision, created, notes)
             db.execute(
                 """INSERT INTO plan_revisions (project_id, revision, source_id, trigger, markdown, structure,
                 change_summary, provenance, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
@@ -375,7 +394,7 @@ class Store:
     def list_plans(self, project_id: str) -> list[dict]:
         with self.connect() as db:
             return [dict(row) for row in db.execute(
-                """SELECT revision, trigger, source_id, change_summary, created_at, length(markdown) AS markdown_chars
+f"""SELECT revision, {PLAN_TRIGGER}, source_id, change_summary, created_at, length(markdown) AS markdown_chars
                 FROM plan_revisions WHERE project_id = ? ORDER BY revision DESC""", (project_id,))]
 
     def get_plan(self, project_id: str, revision: int | None = None) -> dict | None:
@@ -387,6 +406,8 @@ class Store:
                 return None
             plan = dict(row)
             plan.pop("id")
+            if plan["source_id"].startswith("chat:"):
+                plan["trigger"] = "chat"
             return plan | {"structure": _json(row["structure"]), "provenance": _json(row["provenance"])}
 
     # ---- watcher / upgrader jobs ----
@@ -504,6 +525,141 @@ class Store:
                 claimed.append((row["project_id"], job_id))
         return claimed
 
+    # ---- project chat: history, answer cache, saved web knowledge, plan notes. Every query is project-scoped. ----
+
+    @staticmethod
+    def _fingerprint(db: sqlite3.Connection, project_id: str) -> str:
+        """Hash of everything a chat answer can rest on: current findings, evidence gaps, plan revision, web notes."""
+        parts = [
+            [tuple(row) for row in db.execute(
+                """SELECT f.id, f.kind, f.statement, f.details, f.source_url FROM facts f
+                JOIN project_companies pc ON pc.id = f.link_id
+                WHERE pc.project_id = ? AND f.superseded_by IS NULL ORDER BY f.id""", (project_id,))],
+            [tuple(row) for row in db.execute(
+                "SELECT id, name, notes FROM project_companies WHERE project_id = ? ORDER BY id", (project_id,))],
+            db.execute("SELECT COALESCE(MAX(revision), 0) FROM plan_revisions WHERE project_id = ?", (project_id,)).fetchone()[0],
+            [row[0] for row in db.execute("SELECT id FROM knowledge WHERE project_id = ? ORDER BY id", (project_id,))],
+        ]
+        return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+    def chat_fingerprint(self, project_id: str) -> str:
+        with self.connect() as db:
+            return self._fingerprint(db, project_id)
+
+    def knowledge(self, project_id: str, limit: int = 40) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute("SELECT * FROM knowledge WHERE project_id = ? ORDER BY id DESC LIMIT ?", (project_id, limit))
+            return [dict(row) for row in rows][::-1]
+
+    @staticmethod
+    def _messages(db: sqlite3.Connection, project_id: str, where: str, args: tuple) -> list[dict]:
+        added = {row["source_id"]: row["revision"] for row in db.execute(
+            "SELECT source_id, revision FROM plan_revisions WHERE project_id = ? AND source_id LIKE 'chat:%'", (project_id,))}
+        rows = db.execute(f"SELECT * FROM chat_messages WHERE project_id = ? AND {where}", (project_id, *args))
+        return [{
+            "id": row["id"], "request_id": row["request_id"], "role": row["role"], "content": row["content"],
+            "origin": row["origin"], "cached": row["cached_from"] is not None, "citations": _json(row["citations"]) or [],
+            "plan_revision": row["plan_revision"], "added_revision": added.get(f"chat:{row['cached_from'] or row['id']}"),
+            "created_at": row["created_at"],
+        } for row in rows]
+
+    def chat_messages(self, project_id: str, limit: int = 50) -> list[dict]:
+        with self.connect() as db:
+            return self._messages(db, project_id, "1 ORDER BY id DESC LIMIT ?", (limit,))[::-1]
+
+    def chat_request(self, project_id: str, request_id: str) -> list[dict]:
+        with self.connect() as db:
+            return self._messages(db, project_id, "request_id = ? ORDER BY id", (request_id,))
+
+    def chat_begin(self, project_id: str, request_id: str, content: str) -> None:
+        with self.connect(write=True) as db:
+            db.execute("""INSERT OR IGNORE INTO chat_messages (project_id, request_id, role, content, created_at)
+                       VALUES (?, ?, 'user', ?, ?)""", (project_id, request_id, content, now().isoformat()))
+
+    def chat_cached(self, project_id: str, question_hash: str, fingerprint: str, since: datetime) -> dict | None:
+        with self.connect() as db:
+            row = db.execute(
+                """SELECT * FROM chat_messages WHERE project_id = ? AND question_hash = ? AND fingerprint = ?
+                AND cacheable = 1 AND created_at >= ? ORDER BY id DESC LIMIT 1""",
+                (project_id, question_hash, fingerprint, since.isoformat())).fetchone()
+            return dict(row) | {"citations": _json(row["citations"]) or []} if row else None
+
+    def chat_reply(self, project_id: str, request_id: str, content: str, origin: str, *, citations: list[dict] | None = None,
+                   notes: list[dict] | None = None, question_hash: str | None = None, fingerprint: str | None = None,
+                   cached_from: int | None = None, plan_revision: int | None = None) -> list[dict]:
+        """Save the assistant reply once per submission. Web `notes` are saved as knowledge in the same
+        transaction. The reply is reusable only if `fingerprint` (the evidence the answer was built on)
+        still matches the stored evidence, and it is then keyed by the evidence including the new notes."""
+        citations = list(citations or [])
+        with self.connect(write=True) as db:
+            if not db.execute("SELECT 1 FROM chat_messages WHERE project_id = ? AND request_id = ? AND role = 'assistant'",
+                              (project_id, request_id)).fetchone():
+                cacheable = bool(question_hash and fingerprint and fingerprint == self._fingerprint(db, project_id))
+                stamp = now().isoformat()
+                for note in notes or []:
+                    source = note["source"]
+                    db.execute(
+                        """INSERT OR IGNORE INTO knowledge (project_id, statement, evidence_note, source_url, source_title,
+                        source_method, retrieved_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (project_id, note["statement"], note["evidence_note"], source.url, source.title, source.method,
+                         source.retrieved_at.isoformat() if source.retrieved_at else None, stamp))
+                    row = db.execute("SELECT id FROM knowledge WHERE project_id = ? AND source_url = ? AND statement = ?",
+                                     (project_id, source.url, note["statement"])).fetchone()
+                    citations.append({"type": "knowledge", "id": row["id"], "label": f"W{row['id']}", "url": source.url,
+                                      "title": source.title, "method": source.method, "statement": note["statement"]})
+                db.execute(
+                    """INSERT INTO chat_messages (project_id, request_id, role, content, origin, citations, question_hash,
+                    fingerprint, cacheable, cached_from, plan_revision, created_at)
+                    VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (project_id, request_id, content, origin, json.dumps(citations), question_hash,
+                     self._fingerprint(db, project_id) if cacheable else None, int(cacheable), cached_from, plan_revision, stamp))
+            return self._messages(db, project_id, "request_id = ? ORDER BY id", (request_id,))
+
+    def last_answer(self, project_id: str, before_request: str) -> int | None:
+        """ID of the latest assistant message before this submission, whatever its kind."""
+        with self.connect() as db:
+            row = db.execute("""SELECT id FROM chat_messages WHERE project_id = ? AND role = 'assistant' AND request_id != ?
+                             ORDER BY id DESC LIMIT 1""", (project_id, before_request)).fetchone()
+            return row["id"] if row else None
+
+    def add_plan_note(self, project_id: str, message_id: int,
+                      build: Callable[[dict, dict, int, str], tuple[str, dict, str]]) -> tuple[int, bool]:
+        """Append a plan revision that adds one sourced chat answer as a supplemental note.
+
+        Returns (revision, already_added). The previous revision is not modified. One revision per
+        answer: a cached copy counts as the answer it was copied from."""
+        with self.connect(write=True) as db:
+            row = db.execute("SELECT * FROM chat_messages WHERE id = ? AND project_id = ? AND role = 'assistant'",
+                             (message_id, project_id)).fetchone()
+            if row is None:
+                raise PlanNoteError("not_found", "That chat answer does not exist in this project.")
+            citations = _json(row["citations"]) or []
+            if row["origin"] not in ANSWER_ORIGINS or not citations or not row["content"].strip():
+                raise PlanNoteError("unsupported", "Only an answer with cited sources can be added to the plan.")
+            source_id = f"chat:{row['cached_from'] or row['id']}"
+            existing = db.execute("SELECT revision FROM plan_revisions WHERE source_id = ?", (source_id,)).fetchone()
+            if existing:
+                return existing["revision"], True
+            latest = db.execute("SELECT * FROM plan_revisions WHERE project_id = ? ORDER BY revision DESC LIMIT 1",
+                                (project_id,)).fetchone()
+            if latest is None:
+                raise PlanNoteError("no_plan", "This project has no launch plan yet, so there is nothing to add to. "
+                                               "Finish its research run first.")
+            question = db.execute("SELECT content FROM chat_messages WHERE project_id = ? AND request_id = ? AND role = 'user'",
+                                  (project_id, row["request_id"])).fetchone()
+            revision, created = latest["revision"] + 1, now().isoformat()
+            note = {"message_id": row["cached_from"] or row["id"], "question": question["content"] if question else "",
+                    "text": row["content"], "basis": row["origin"], "citations": citations, "added_at": created}
+            markdown, structure, summary = build(_json(latest["structure"]), note, revision, created)
+            db.execute(
+                """INSERT INTO plan_revisions (project_id, revision, source_id, trigger, markdown, structure,
+                change_summary, provenance, created_at) VALUES (?, ?, ?, 'upgrade', ?, ?, ?, ?, ?)""",
+                (project_id, revision, source_id, markdown, json.dumps(structure), summary, latest["provenance"], created))
+            run = db.execute("SELECT id FROM runs WHERE project_id = ?", (project_id,)).fetchone()
+            self._event(db, run["id"], "plan", f"Launch plan revision {revision} saved (note added from chat).",
+                        dedupe=f"{source_id}:plan")
+            return revision, False
+
     def get_prototype(self, project_id: str) -> dict | None:
         with self.connect() as db:
             row = db.execute("SELECT status, site FROM prototypes WHERE project_id = ?", (project_id,)).fetchone()
@@ -561,7 +717,7 @@ class Store:
             run = db.execute("SELECT analysis, outcome, clarification FROM runs WHERE id = ?", (run_id,)).fetchone()
             extra = db.execute("SELECT request, brief FROM projects WHERE id = ?", (project_id,)).fetchone()
             plan = db.execute(
-                """SELECT revision, trigger, change_summary, created_at FROM plan_revisions
+f"""SELECT revision, {PLAN_TRIGGER}, change_summary, created_at FROM plan_revisions
                 WHERE project_id = ? ORDER BY revision DESC LIMIT 1""", (project_id,)).fetchone()
             return dict(summary) | {
                 "companies": companies, "events": events, "analysis": _json(run["analysis"]),

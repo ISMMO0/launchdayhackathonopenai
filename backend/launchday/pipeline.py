@@ -187,13 +187,13 @@ def publish_plan(store: Store, research: Research, project: dict, parts: dict, *
     run_id = project["run_id"]
     info = meta(research, "planner")
 
-    def build(revision: int, created: str):
+    def build(revision: int, created: str, notes: list):
         source = provenance(store, run_id, source_id) if source_id != run_id else provenance(store, run_id)
         structure = {
             "brief": project["brief"], "analysis": parts["analysis"], "strategy": parts["strategy"],
             "plan": parts["plan"], "companies": project["companies"], "mode": project["mode"], "revision": revision,
             "trigger": trigger, "created_at": created, "change_summary": change_summary or [], "provenance": source,
-            "review": parts["review"],
+            "review": parts["review"], "research_notes": notes,
         }
         return (plans.render_markdown(structure), structure,
                 "\n".join(change_summary) if change_summary else None, source)
