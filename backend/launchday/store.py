@@ -539,6 +539,7 @@ f"""SELECT revision, {PLAN_TRIGGER}, source_id, change_summary, created_at, leng
                 "SELECT id, name, notes FROM project_companies WHERE project_id = ? ORDER BY id", (project_id,))],
             db.execute("SELECT COALESCE(MAX(revision), 0) FROM plan_revisions WHERE project_id = ?", (project_id,)).fetchone()[0],
             [row[0] for row in db.execute("SELECT id FROM knowledge WHERE project_id = ? ORDER BY id", (project_id,))],
+            tuple(db.execute("SELECT idea, location, request, brief FROM projects WHERE id = ?", (project_id,)).fetchone()),
         ]
         return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
@@ -634,8 +635,10 @@ f"""SELECT revision, {PLAN_TRIGGER}, source_id, change_summary, created_at, leng
             if row is None:
                 raise PlanNoteError("not_found", "That chat answer does not exist in this project.")
             citations = _json(row["citations"]) or []
-            if row["origin"] not in ANSWER_ORIGINS or not citations or not row["content"].strip():
-                raise PlanNoteError("unsupported", "Only an answer with cited sources can be added to the plan.")
+            # The brief and the plan itself are not sources: adding them back to the plan would add nothing.
+            if (row["origin"] not in ANSWER_ORIGINS or not row["content"].strip()
+                    or not any(c["type"] in ("fact", "knowledge") for c in citations)):
+                raise PlanNoteError("unsupported", "Only an answer that cites a saved finding or web note can be added to the plan.")
             source_id = f"chat:{row['cached_from'] or row['id']}"
             existing = db.execute("SELECT revision FROM plan_revisions WHERE source_id = ?", (source_id,)).fetchone()
             if existing:

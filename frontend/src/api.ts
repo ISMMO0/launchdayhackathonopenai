@@ -165,7 +165,7 @@ export interface Orchestration {
 }
 
 export interface Citation {
-  type: 'fact' | 'knowledge'; id: number; label: string; url: string; title: string | null; method: string; statement: string
+  type: 'fact' | 'knowledge' | 'brief' | 'plan'; id: number; label: string; url: string; title: string | null; method: string; statement: string
 }
 export interface ChatMessage {
   id: number; request_id: string; role: 'user' | 'assistant'; content: string

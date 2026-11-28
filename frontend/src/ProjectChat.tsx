@@ -12,6 +12,7 @@ const ORIGIN_LABELS: Record<string, string> = {
   plan_update: 'Launch plan',
 }
 const failed = (failure: unknown) => failure instanceof TypeError ? 'The server could not be reached.' : readableError(failure)
+const KINDS = { fact: 'saved finding', knowledge: 'saved web note', brief: 'your input', plan: 'plan hypothesis' }
 const EXAMPLES = ['Which competitor has the highest published rating?', 'Which competitor has the lowest price?']
 
 function requestId() {
@@ -116,11 +117,11 @@ export function ProjectChat({ project, onPlanChanged }: { project: Project; onPl
               {message.citations.map(citation => <li key={citation.type + citation.id}>
                 <a href={citation.url} target="_blank" rel="noopener noreferrer" title={citation.statement}>
                   <b>{citation.label}</b>{citation.title || new URL(citation.url).hostname}</a>
-                <small>{citation.type === 'fact' ? 'saved finding' : 'saved web note'}{citation.method === 'demo_fixture' ? ' · demo fixture' : ''}</small>
+                <small>{KINDS[citation.type]}{citation.method === 'demo_fixture' ? ' · demo fixture' : ''}</small>
               </li>)}
             </ul>}
             {message.plan_revision && <p className="chat-plan">Launch plan revision {message.plan_revision}. {planLink(message.plan_revision)}</p>}
-            {message.citations.length > 0 && (message.origin === 'saved_data' || message.origin === 'web_research') && (
+            {message.citations.some(c => c.type === 'fact' || c.type === 'knowledge') && (message.origin === 'saved_data' || message.origin === 'web_research') && (
               message.added_revision
                 ? <p className="chat-plan">Added to the launch plan in revision {message.added_revision}. {planLink(message.added_revision)}</p>
                 : <button type="button" className="secondary chat-add" disabled={adding !== null || !project.plan} onClick={() => void addToPlan(message)}
@@ -137,11 +138,11 @@ export function ProjectChat({ project, onPlanChanged }: { project: Project; onPl
       {error && <p className="ask-error chat-error" role="alert">{error}{pending && ' Your question was kept: press Send to retry.'}</p>}
       <form className="chat-form" onSubmit={submit}>
         <label className="sr-only" htmlFor="chat-input">Ask about this project</label>
-        <textarea id="chat-input" rows={2} maxLength={500} value={text} disabled={busy || project.status === 'running'}
+        <textarea id="chat-input" rows={2} maxLength={500} value={text} disabled={busy || messages === null || project.status === 'running'}
           placeholder={project.status === 'running' ? 'Available when research has finished.' : 'Ask about this project, or type “Add this information to the business plan”'}
           onChange={event => { setText(event.target.value); if (pending && !sending.current) setPending(null) }}
           onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) submit(event) }} />
-        <button className="primary" type="submit" disabled={busy || !text.trim() || project.status === 'running'}>
+        <button className="primary" type="submit" disabled={busy || messages === null || !text.trim() || project.status === 'running'}>
           {busy ? <LoaderCircle className="spin" size={16} aria-hidden="true" /> : <ArrowUp size={16} aria-hidden="true" />}{busy ? 'Answering' : 'Send'}</button>
       </form>
     </div>

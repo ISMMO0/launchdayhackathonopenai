@@ -346,6 +346,58 @@ async def test_live_calls_are_bounded_and_send_evidence_as_data(store, settings)
     assert project["companies"][0]["name"] in saved["input"]
 
 
+# ---- saved brief and plan ----
+BUDGET = {**COFFEE, "budget": "EUR 40,000"}
+
+
+async def test_brief_only_answer_gets_a_server_built_citation_and_no_web_call(store, settings):
+    project_id, _ = await run(store, Fake(), request=BUDGET)
+    provider = Scripted(saved=lambda data: ChatAnswer(
+        answerable=True, answer=f"You gave a budget of {data['project']['budget']}.", fact_ids=[], knowledge_ids=[], uses_brief=True))
+    reply = await ask(store, settings, provider, project_id, "What budget did I give you?")
+    assert provider.calls == ["answer"] and reply["origin"] == "saved_data" and "EUR 40,000" in reply["content"]
+    assert reply["citations"] == [{
+        "type": "brief", "id": 0, "label": "Brief", "url": f"/#/library/{project_id}", "method": "user_input",
+        "title": "Your project brief (your own input, not verified)", "statement": BUDGET["idea"]}]
+    with pytest.raises(PlanNoteError) as refused:                          # the brief is not a source for a plan note
+        chat.add_to_plan(store, project_id, reply["id"])
+    assert refused.value.code == "unsupported" and store.get_plan(project_id)["revision"] == 1
+
+    assert (await ask(store, settings, provider, project_id, "What budget did I give you?"))["cached"]
+    store.save_brief(project_id, ProjectInput(**BUDGET | {"budget": "EUR 55,000"}), None)   # a changed brief ends reuse
+    assert not (await ask(store, settings, provider, project_id, "What budget did I give you?"))["cached"]
+    assert provider.calls == ["answer", "answer"] and rows(store, "knowledge") == 0
+
+
+async def test_plan_only_answer_cites_the_plan_revision_as_a_hypothesis_and_no_web_call(store, settings):
+    project_id, _ = await run(store, Fake())
+    provider = Scripted(saved=lambda data: ChatAnswer(
+        answerable=True, answer="Plan hypothesis: " + data["launch_plan"]["plan"]["before_launch"][0]["text"],
+        fact_ids=[], knowledge_ids=[], uses_plan=True))
+    reply = await ask(store, settings, provider, project_id, "What should I do before launch?")
+    assert provider.calls == ["answer"] and reply["origin"] == "saved_data"
+    assert reply["citations"] == [{
+        "type": "plan", "id": 1, "label": "P1", "url": f"/api/projects/{project_id}/plan.md?revision=1",
+        "method": "plan_hypothesis", "title": "Launch plan revision 1 (hypothesis, not an observed fact)",
+        "statement": "Saved launch plan"}]
+
+    # A plan cited where none exists, or mixed with an unknown finding ID, is rejected and never cached.
+    empty, _ = store.create(ProjectInput(**COFFEE), "demo")
+    provider.saved = ChatAnswer(answerable=True, answer="The plan says so.", fact_ids=[], knowledge_ids=[], uses_plan=True)
+    assert (await ask(store, settings, provider, empty, "What should I do before launch?"))["origin"] == "no_evidence"
+    provider.saved = ChatAnswer(answerable=True, answer="Made up.", fact_ids=[987654], knowledge_ids=[], uses_plan=True)
+    assert (await ask(store, settings, provider, project_id, "Which steps come first, exactly?"))["origin"] == "no_evidence"
+
+
+async def test_demo_answers_brief_and_plan_questions_offline(store, settings):
+    project_id, _ = await run(store, Fake(), request=BUDGET)
+    budget = await ask(store, settings, DemoChat(), project_id, "What budget did I give you?")
+    assert "EUR 40,000" in budget["content"] and [c["type"] for c in budget["citations"]] == ["brief"]
+    steps = await ask(store, settings, DemoChat(), project_id, "What should I do before launch?")
+    assert "hypotheses" in steps["content"] and steps["citations"][0]["type"] == "plan"
+    assert {c["type"] for c in steps["citations"][1:]} == {"fact"} and rows(store, "knowledge") == 0
+
+
 # ---- demo, HTTP contract, idempotency, isolation ----
 
 def test_demo_chat_over_http_is_offline_idempotent_isolated_and_persistent(settings, monkeypatch):
@@ -521,7 +573,7 @@ async def test_typed_instruction_targets_only_the_last_answer_and_needs_a_plan(s
     provider.saved = NONE
     await ask(store, settings, provider, project_id, "Who owns the moon bakery, exactly?")
     refused = await ask(store, settings, provider, project_id, "Please add this answer to the plan")
-    assert "Only an answer with cited sources" in refused["content"] and refused["plan_revision"] is None
+    assert "Only an answer that cites a saved finding or web note" in refused["content"] and refused["plan_revision"] is None
     assert store.get_plan(project_id)["revision"] == 1                     # it does not reach back to an older answer
 
     # An instruction inside a longer message, or inside an answer or source, is a question, not a command.
@@ -534,6 +586,7 @@ async def test_typed_instruction_targets_only_the_last_answer_and_needs_a_plan(s
     assert reply["origin"] == "web_research" and store.get_plan(project_id)["revision"] == 1
 
     empty, _ = store.create(ProjectInput(**COFFEE), "demo")
+    provider.saved = ChatAnswer(answerable=True, answer="The plan says so.", fact_ids=[], knowledge_ids=[], uses_plan=True)
     with store.connect(write=True) as db:
         db.execute("""INSERT INTO chat_messages (project_id, request_id, role, content, origin, citations, created_at)
                    VALUES (?, 'seed-0001', 'assistant', 'Sourced.', 'saved_data', ?, 'now')""",
