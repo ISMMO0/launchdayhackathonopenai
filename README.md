@@ -1,4 +1,4 @@
-# Fieldwork · Launch Day Hackathon
+# FirstLaunch · Launch Day Hackathon
 
 A small market research app: describe a business idea and location, research competitors, and review sourced findings before launching.
 

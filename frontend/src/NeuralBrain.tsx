@@ -51,6 +51,34 @@ function brainPoint(r: () => number): [number, number, number] | null {
   return [Math.cos(angle) * radius, -0.32 - depth * 0.62, -0.32 - depth * 0.12 + Math.sin(angle) * radius]
 }
 
+/**
+ * The brain as a static logo: the same shape and colours as the animated brain, sampled once and projected
+ * in its resting side view onto a `size` x `size` box. Back particles first, so front ones draw on top.
+ */
+export function brainMark(count = 340, size = 32) {
+  const r = random(7)
+  const yaw = -1.25, pitch = 0.16
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch)
+  const marks = []
+  while (marks.length < count) {
+    const p = brainPoint(r)
+    if (!p) continue
+    const [x, y, z] = p
+    const rx = x * cy - z * sy, rz0 = x * sy + z * cy
+    const ry = y * cp - rz0 * sp, rz = y * sp + rz0 * cp
+    const pick = r(), front = (z + 1.2) / 2.4
+    const color = pick < 0.1 ? 5 : pick < 0.24 ? 4 : pick < 0.36 ? 3 : pick < 0.5 ? 2 : r() < front * 0.75 ? 1 : 0
+    marks.push({ x: size / 2 + rx * size * 0.4, y: size * 0.47 - ry * size * 0.4, depth: rz, color: COLORS[color],
+      angle: r() * Math.PI * 2 })
+  }
+  return marks.sort((a, b) => a.depth - b.depth).map(mark => {
+    const s = 0.34 + (mark.depth + 1.3) * 0.12
+    const points = [0, 2.094, 4.189].map(offset =>
+      `${(mark.x + Math.cos(mark.angle + offset) * s).toFixed(2)},${(mark.y + Math.sin(mark.angle + offset) * s).toFixed(2)}`).join(' ')
+    return { points, color: mark.color, opacity: Math.min(1, 0.35 + (mark.depth + 1.3) * 0.32) }
+  })
+}
+
 function createScene({ brain: BRAIN, ambient: AMBIENT, nerves: NERVES, pulses: PULSES }: typeof FULL) {
   const r = random(17)
   const count = BRAIN + AMBIENT

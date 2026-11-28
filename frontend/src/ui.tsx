@@ -1,4 +1,5 @@
 import type { Project, Status } from './api'
+import { brainMark } from './NeuralBrain'
 import type { Stage } from './NeuralBrain'
 
 export const statusLabels: Record<Status, string> = {
@@ -13,17 +14,15 @@ export function DemoBadge() {
   return <span className="mode-badge">Demo data</span>
 }
 
+const BRAIN_MARK = brainMark()
+
+/** FirstLaunch logo: a mini particle brain, the same shape as the dashboard and project brains. */
 export function Logo() {
   return (
-    <svg className="logo" viewBox="0 0 28 28" aria-hidden="true">
-      <defs>
-        <linearGradient id="logo-fill" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#8052ff" />
-          <stop offset="1" stopColor="#15846e" />
-        </linearGradient>
-      </defs>
-      <path d="M4 22 14 4l10 18z" fill="none" stroke="url(#logo-fill)" strokeWidth="2.2" strokeLinejoin="round" />
-      <path d="M14 13.5 18.2 21H9.8z" fill="#ffb829" />
+    <svg className="logo" viewBox="0 0 32 32" aria-hidden="true">
+      {BRAIN_MARK.map((mark, index) => (
+        <polygon key={index} points={mark.points} fill={mark.color} fillOpacity={mark.opacity * 0.6} stroke={mark.color} strokeWidth="0.45" strokeOpacity={mark.opacity} />
+      ))}
     </svg>
   )
 }

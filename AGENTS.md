@@ -2,7 +2,7 @@
 
 ## Start here
 
-This private repository contains **Fieldwork**, the initial working MVP for the Launch Day Hackathon. It helps founders research competitors before launching a business.
+This private repository contains **FirstLaunch** (formerly Fieldwork), the initial working MVP for the Launch Day Hackathon. It helps founders research competitors before launching a business.
 
 Read this file, then [README.md](README.md) and [MVP.md](MVP.md). Inspect the actual code before changing behavior; keep this context updated when architecture or setup changes.
 
@@ -56,7 +56,7 @@ One FastAPI process serves the built React app and JSON API. The browser polls p
 | `frontend/src/Plans.tsx` | Plans page at `#/billing` (the Mollie return URL): plan cards from `BillingOffers`, a note after returning from checkout |
 | `frontend/src/Connectors.tsx` | Connectors page: local MCP setup snippets (no backend calls) |
 | `frontend/src/Report.tsx` | `Findings`: map plus competitor findings and source links, used on the project page |
-| `frontend/src/ui.tsx` | Shared badges, logo and project stage/count helpers |
+| `frontend/src/ui.tsx` | Shared badges, the FirstLaunch logo (a static mini brain from `brainMark` in NeuralBrain.tsx) and project stage/count helpers |
 | `frontend/src/PrototypePanel.tsx` | `usePrototype` build state shared by the project page card and panel; explicit Generate button, build polling and simulated signup |
 | `frontend/src/CompetitorMap.tsx` | Leaflet map and linked selection |
 | `frontend/src/MarketMap.tsx` | Map panel: target area outline, the Strategist's suggested areas (lettered) and competitor pins |
