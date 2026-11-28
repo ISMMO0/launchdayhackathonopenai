@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import type { FormEvent } from 'react'
-import { ArrowRight, CreditCard } from 'lucide-react'
+import { ArrowRight, Check, CreditCard } from 'lucide-react'
 import { api, readableError } from './api'
 import type { BillingPlan } from './api'
 
@@ -9,8 +8,7 @@ export function BillingOffers({ plans }: { plans: BillingPlan[] }) {
   const [pending, setPending] = useState('')
   const [error, setError] = useState('')
 
-  async function checkout(event: FormEvent<HTMLFormElement>, plan: BillingPlan) {
-    event.preventDefault()
+  async function checkout(plan: BillingPlan) {
     setError('')
     setPending(plan.id)
     try {
@@ -30,26 +28,43 @@ export function BillingOffers({ plans }: { plans: BillingPlan[] }) {
     <section className="card billing-card" aria-labelledby="billing-title">
       <div className="card-heading">
         <div className="icon-box"><CreditCard size={20} aria-hidden="true" /></div>
-        <div><h2 id="billing-title">Continue with a monthly plan</h2>
-          <p>Your first full project is free. Choose a plan for your next projects.</p></div>
+        <div>
+          <h2 id="billing-title">Continue with a monthly plan</h2>
+          <p>Your first full project is free. Choose a plan for your next projects.</p>
+        </div>
       </div>
+
+      <label className="billing-email-label" htmlFor="billing-email">Email for your Mollie checkout</label>
+      <input className="billing-email" id="billing-email" type="email" value={email}
+        onChange={event => setEmail(event.target.value)} autoComplete="email" required maxLength={254}
+        placeholder="you@example.com" />
+
       <div className="billing-plans">
         {plans.map(plan => (
-          <form className="billing-plan" key={plan.id} onSubmit={event => void checkout(event, plan)}>
-            <h3>{plan.name}</h3>
-            <p className="billing-price">€{Number(plan.amount).toFixed(0)}<span>/month</span></p>
-            <p>{plan.projects_per_month} complete projects per month</p>
-            <label className="billing-email-label" htmlFor={'billing-email-' + plan.id}>Email for Mollie checkout</label>
-            <input id={'billing-email-' + plan.id} type="email" value={email} onChange={event => setEmail(event.target.value)}
-              autoComplete="email" required maxLength={254} placeholder="you@example.com" />
-            <button className="primary" disabled={Boolean(pending)}>
-              {pending === plan.id ? 'Opening checkout…' : 'Subscribe'}<ArrowRight size={17} aria-hidden="true" />
+          <article className="billing-plan" key={plan.id}>
+            <div className="billing-plan-heading">
+              <span className="billing-plan-icon"><CreditCard size={17} aria-hidden="true" /></span>
+              <h3>{plan.name}</h3>
+            </div>
+            <p className="billing-price">€{Number(plan.amount).toFixed(0)}<span> / month</span></p>
+            <p className="billing-project-limit">
+              <Check size={15} aria-hidden="true" />
+              Up to {plan.projects_per_month} complete projects per month
+            </p>
+            <p className="billing-description">{plan.description}</p>
+            <button className="primary billing-action" type="button"
+              disabled={Boolean(pending) || !email.trim()}
+              onClick={() => void checkout(plan)}>
+              {pending === plan.id ? 'Opening checkout…' : 'Choose ' + plan.name}
+              <ArrowRight size={17} aria-hidden="true" />
             </button>
-          </form>
+          </article>
         ))}
       </div>
+
       {error && <p className="inline-error" role="alert">{error}</p>}
-      <p className="billing-note">The first monthly payment is charged at checkout. Your recurring plan starts the following month.</p>
+      <p className="billing-note">Your first monthly payment is charged at checkout. The recurring plan starts the following month. Available payment methods are shown by Mollie at checkout.</p>
+      <p className="billing-powered">Powered by <strong>Mollie</strong></p>
     </section>
   )
 }
