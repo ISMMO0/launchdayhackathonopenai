@@ -70,6 +70,56 @@ class Geocoder:
             return pin
 
 
+    @property
+    def configured(self) -> bool:
+        return bool(self.url and self.user_agent)
+
+    async def place(self, query: str, within: list[float] | None = None) -> dict | None:
+        """A named area (district, neighbourhood, street) with its outline. `within` is [south, north, west, east]:
+        results outside it are rejected, so a suggested area cannot resolve to a namesake in another city."""
+        if not self.configured or not normalized(query):
+            return None
+        params = {"q": query, "format": "jsonv2", "limit": "1", "polygon_geojson": "1", "polygon_threshold": "0.0005"}
+        if within:
+            south, north, west, east = within
+            params |= {"viewbox": f"{west},{north},{east},{south}", "bounded": "1"}
+        key = "place:" + json.dumps([self.url, normalized(query), within], sort_keys=True)
+        async with self.lock:
+            cached, place = self.store.get_place(key)
+            if cached:
+                return place
+            await asyncio.sleep(max(0, 1.1 - (monotonic() - self.last_request)))
+            self.last_request = monotonic()
+            try:
+                async with httpx.AsyncClient(timeout=8, headers={"User-Agent": self.user_agent}) as client:
+                    response = await client.get(self.url, params=params)
+                    response.raise_for_status()
+                    rows = response.json()
+                place = parse_place(rows[0]) if rows else None
+            except (httpx.HTTPError, ValueError, AttributeError, TypeError, IndexError):
+                return None
+            self.store.save_place(key, place)
+            return place
+
+
+def parse_place(row: dict) -> dict | None:
+    """Coordinates and outline exactly as OpenStreetMap returned them, with a link to the object."""
+    kind, object_id = row.get("osm_type"), str(row.get("osm_id"))
+    if kind not in ("node", "way", "relation") or not object_id.isascii() or not object_id.isdecimal():
+        return None
+    latitude, longitude = float(row["lat"]), float(row["lon"])
+    south, north, west, east = (float(value) for value in row["boundingbox"])
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180 and south <= north and west <= east):
+        return None
+    shape = row.get("geojson")
+    if not isinstance(shape, dict) or shape.get("type") not in ("Polygon", "MultiPolygon", "LineString", "MultiLineString"):
+        shape = None
+    return {"name": str(row.get("display_name", ""))[:200], "latitude": latitude, "longitude": longitude,
+            "bbox": [south, north, west, east], "geojson": shape,
+            "source": {"url": f"https://www.openstreetmap.org/{kind}/{object_id}", "title": "OpenStreetMap",
+                       "method": "geocode", "retrieved_at": now().isoformat()}}
+
+
 def matching_pin(address: Address, row: dict) -> Pin | None:
     result = row.get("address", {})
     required = {

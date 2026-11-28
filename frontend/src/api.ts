@@ -152,6 +152,18 @@ export interface Claim { text: string; basis: 'evidence' | 'recommendation' | 'a
 export interface BudgetLine { category: string; driver: string; scenario: string | null }
 export interface Experiment { name: string; hypothesis: string; method: string; success_metric: string; fact_ids: number[] }
 export interface Option { name: string; rationale: string; conditions: string; fact_ids: number[] }
+export interface Area { name: string; rationale: string; conditions: string; fact_ids: number[] }
+
+/** A place as OpenStreetMap returned it; bbox is [south, north, west, east]. */
+export interface Place {
+  name: string; latitude: number; longitude: number; bbox: [number, number, number, number]
+  geojson: GeoJSON.Geometry | null; source: Source
+}
+
+/** GET /projects/{id}/map: the target area and suggested areas; competitor pins stay on the project. */
+export interface MapData {
+  location: string; geocoding: boolean; target: Place | null; areas: (Area & { place: Place | null })[]
+}
 
 export interface PlanSections {
   executive_summary: Claim[]
@@ -179,7 +191,7 @@ export interface Orchestration {
   analysis: { comparisons: Point[]; segments: Point[]; demand_signals: Point[]; conflicts: Point[]; missing_data: string[] } | null
   strategy: {
     gap: Point | null; positioning: Point | null; how_to_compete: Point[]; options: Option[]
-    assumptions: string[]; counterevidence: Point[]
+    areas?: Area[]; assumptions: string[]; counterevidence: Point[]
   } | null
   plan: { revision: number; trigger: string; created_at: string; sections: PlanSections; research_notes?: ResearchNote[] } | null
 }

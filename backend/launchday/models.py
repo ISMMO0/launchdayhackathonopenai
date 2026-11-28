@@ -4,7 +4,7 @@ from typing import Literal
 from urllib.parse import urlsplit, urlunsplit
 
 import tldextract
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from typing_extensions import Annotated
 
 DOMAIN_PARTS = tldextract.TLDExtract(suffix_list_urls=(), include_psl_private_domains=True)
@@ -232,13 +232,29 @@ class Option(ModelOutput):
     fact_ids: list[int]
 
 
+class Area(ModelOutput):
+    name: str                        # a named neighbourhood, district or street inside the target location
+    rationale: str
+    conditions: str                  # what must be verified on site before choosing it
+    fact_ids: list[int]
+
+
 class Strategy(ModelOutput):
     gap: Point | None
     positioning: Point | None
     how_to_compete: list[Point]
     options: list[Option]            # location options (physical) or go-to-market routes (software)
+    areas: list[Area]                # physical only: specific places to consider; empty for software
     assumptions: list[str]
     counterevidence: list[Point]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _saved_before_areas(cls, data):
+        # Strategies saved before `areas` existed stay readable; the field remains required for model output.
+        if isinstance(data, dict) and "areas" not in data:
+            data = data | {"areas": []}
+        return data
 
 
 class Claim(ModelOutput):

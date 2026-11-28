@@ -153,7 +153,8 @@ def strategy(brief: BusinessBrief, companies: list[dict], analysis: MarketAnalys
         assumptions.append("Suitable premises exist in the stated location at a viable rent; no property data was collected.")
     counter = [Point(text=f"{x['company']} already holds a strong score, which suggests many customers are satisfied: {x['statement']}",
                      fact_ids=[x["id"]]) for x in f.scores if x["details"]["score"] >= 4][:2]
-    return Strategy(gap=gap, positioning=positioning, how_to_compete=compete, options=options,
+    # Demo fixtures carry no real neighbourhood evidence, so the template never names specific areas.
+    return Strategy(gap=gap, positioning=positioning, how_to_compete=compete, options=options, areas=[],
                     assumptions=assumptions, counterevidence=counter)
 
 

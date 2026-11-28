@@ -51,7 +51,7 @@ One FastAPI process serves the built React app and JSON API. The browser polls p
 | `frontend/src/NeuralBrain.tsx` | Canvas particle brain; animation reacts to the run stage only (no data of its own) |
 | `frontend/src/Library.tsx` | Research library of saved projects; each card shows its competitors around a lite `NeuralBrain` |
 | `frontend/src/LiquidMetal.tsx` | `LiquidMetalHover`: liquid-metal ring on hover/focus (`@paper-design/shaders`), mounted only while visible; used on library, plan and pricing cards |
-| `frontend/src/ProjectPage.tsx` | One project: competitors orbiting a small `NeuralBrain`, report title, launch-plan and MVP cards, and the project chat under them, then collapsible Summary, Market data, Launch plan, Competitors, Sources and MVP panels (with supplemental research notes in the plan). Logos load from Google's favicon service, with a monogram fallback |
+| `frontend/src/ProjectPage.tsx` | One project: competitors orbiting a small `NeuralBrain`, report title, launch-plan and MVP cards, and the project chat under them, then collapsible Summary, Map, Market data, Launch plan, Competitors, Sources and MVP panels (with supplemental research notes in the plan). Logos load from Google's favicon service, with a monogram fallback |
 | `frontend/src/ProjectChat.tsx` | Chat section of the project page: history, labels, citations, add-to-plan |
 | `frontend/src/Plans.tsx` | Plans page at `#/billing` (the Mollie return URL): plan cards from `BillingOffers`, a note after returning from checkout |
 | `frontend/src/Connectors.tsx` | Connectors page: local MCP setup snippets (no backend calls) |
@@ -59,10 +59,11 @@ One FastAPI process serves the built React app and JSON API. The browser polls p
 | `frontend/src/ui.tsx` | Shared badges, logo and project stage/count helpers |
 | `frontend/src/PrototypePanel.tsx` | `usePrototype` build state shared by the project page card and panel; explicit Generate button, build polling and simulated signup |
 | `frontend/src/CompetitorMap.tsx` | Leaflet map and linked selection |
+| `frontend/src/MarketMap.tsx` | Map panel: target area outline, the Strategist's suggested areas (lettered) and competitor pins |
 | `frontend/src/api.ts`, `styles.css` | API/types and styling |
 | `run-demo` | Install/build frontend, then start the backend explicitly in demo mode |
 
-API routes: `GET /api/config`, `GET /api/projects`, `GET /api/projects/{id}`, `POST /api/projects`, plus the additive orchestration, plan, job and monitor routes listed in docs/ORCHESTRATION.md, and the chat routes below.
+API routes: `GET /api/config`, `GET /api/projects`, `GET /api/projects/{id}`, `POST /api/projects`, plus the additive orchestration, plan, job and monitor routes listed in docs/ORCHESTRATION.md, the chat routes below, and `GET /api/projects/{id}/map` (target area and suggested areas placed with the geocoder; demo mode never geocodes).
 
 ## Data and research rules
 
@@ -78,6 +79,7 @@ API routes: `GET /api/config`, `GET /api/projects`, `GET /api/projects/{id}`, `P
 - Only search stages get tools. Analyst, Strategist and Planner see saved facts only; code drops any item citing an unknown fact ID.
 - Change detection is decided in `Store.merge_finding`, never by model wording. Unreachable data is never a withdrawal; evidence and plan revisions are append-only.
 - Live map pins require optional geocoding of an eligible sourced address and an exact match. Respect geocoder/tile provider requirements and retain map attribution.
+- The Strategist may name up to three `areas` (physical businesses only), each citing fact IDs and listing what to verify on site. They are suggestions, not findings. The map route looks up the target location and each area with OpenStreetMap, searching areas only inside the target's bounding box, and caches results in `geocodes`. No footfall, rent or demographic data is collected.
 
 ## Project research chat
 

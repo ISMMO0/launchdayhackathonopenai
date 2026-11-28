@@ -73,6 +73,7 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
     """`research` injects a provider (tests); otherwise the mode decides between demo and live."""
     settings = settings or Settings()
     store = Store(settings.research_db)
+    geocoder = Geocoder(settings, store)      # shared, so research and the map respect one rate limit
     billing = BillingService(store, settings)
     tasks: set[asyncio.Task] = set()
     running: dict[str, asyncio.Task] = {}      # run or job id -> task
@@ -113,7 +114,7 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
             # Per-call timeouts come from STAGE_BUDGETS; this is only the upper bound.
             client = AsyncOpenAI(api_key=settings.openai_api_key.get_secret_value().strip(), max_retries=0,
                                  timeout=max(seconds for _, seconds in STAGE_BUDGETS.values()))
-            app.state.research = LiveResearch(settings, client, Geocoder(settings, store))
+            app.state.research = LiveResearch(settings, client, geocoder)
             app.state.chat = chat or LiveChat(settings, client)
         if settings.codex_configured:
             codex_client = httpx.AsyncClient(
@@ -303,6 +304,23 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
         return {"id": project_id}
 
     # ---- orchestration: additive routes; the four MVP routes above are unchanged ----
+
+    @app.get("/api/projects/{project_id}/map")
+    async def project_map(project_id: UUID):
+        """Target area and the Strategist's suggested areas, placed with OpenStreetMap when a geocoder is set.
+        Competitor pins stay on `GET /api/projects/{id}`. Demo mode never geocodes (it opens no connection)."""
+        project = project_or_404(project_id)
+        plan = store.get_plan(project["id"])
+        strategy = ((plan["structure"] if plan else {}).get("strategy")
+                    or (store.stage(project["run_id"], "strategy") or {}).get("output") or {})
+        location = ((project.get("brief") or {}).get("location") or project["location"] or "").strip()
+        geocoding = settings.research_mode == "live" and geocoder.configured
+        target = await geocoder.place(location) if geocoding and location else None
+        areas = []
+        for area in (strategy.get("areas") or [])[:3]:
+            place = await geocoder.place(f"{area['name']}, {location}", within=target["bbox"]) if target else None
+            areas.append(area | {"place": place})
+        return {"location": location, "geocoding": geocoding, "target": target, "areas": areas}
 
     @app.get("/api/projects/{project_id}/orchestration")
     def orchestration(project_id: UUID):
