@@ -620,12 +620,16 @@ span.logo-mark { background: linear-gradient(135deg, var(--iris), #15846e); colo
 
 /* Codex */
 .codex-mark { flex-shrink: 0; color: var(--ink); --codex-ink: #000; }
-.powered-codex {
-  display: inline-flex; align-items: center; gap: 7px; min-height: 30px; padding: 0 12px 0 10px; border-radius: 999px;
-  border: 1px solid var(--line-strong); color: var(--silver); font-size: 12px; transition: border-color 0.2s, color 0.2s;
+.powered-by {
+  display: inline-flex; align-items: center; min-height: 30px; padding: 0 4px; border-radius: 999px;
+  border: 1px solid var(--line-strong); color: var(--silver); font-size: 12px;
 }
-.powered-codex strong { color: var(--ink); font-weight: 600; font-size: 13px; }
-.powered-codex:hover { border-color: rgba(255, 255, 255, 0.4); color: var(--ink); }
+.powered-by a { display: inline-flex; align-items: center; gap: 7px; padding: 0 8px; min-height: 28px; border-radius: 999px; transition: color 0.2s, background 0.2s; }
+.powered-by a:hover { color: var(--ink); background: rgba(255, 255, 255, 0.06); }
+.powered-by strong { color: var(--ink); font-weight: 600; font-size: 13px; }
+.powered-dot { width: 3px; height: 3px; border-radius: 50%; background: var(--ash); }
+.mollie-mark { flex-shrink: 0; }
+@media (max-width: 1180px) { .powered-by a > span { display: none; } }
 .codex-chip {
   display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; min-height: 30px; padding: 0 12px 0 7px;
   border-radius: 999px; border: 1px solid rgba(128, 82, 255, 0.45); background: rgba(128, 82, 255, 0.12); color: var(--ink); font-size: 12px; font-weight: 600;
