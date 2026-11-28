@@ -52,7 +52,7 @@ class ProjectInput(BaseModel):
 class CheckoutInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=3, max_length=254)
-    plan_id: Literal["solo", "builder"]
+    plan_id: Literal["starter", "pro"]
 
 
 class ModelOutput(BaseModel):
