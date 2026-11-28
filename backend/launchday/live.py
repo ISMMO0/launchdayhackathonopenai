@@ -49,7 +49,7 @@ def response_sources(response: Response, at: datetime) -> dict[str, Source]:
                     continue
                 for annotation in content.annotations:
                     if annotation.type == "url_citation":
-                        record(annotation.url, "web_search", annotation.title[:200])
+                        record(annotation.url, "web_search", (annotation.title or "")[:200] or None)
     return sources
 
 
