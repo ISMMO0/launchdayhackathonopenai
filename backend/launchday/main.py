@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI
 
 from .config import FRONTEND_DIST, Settings
+from .billing import public_plans
 from .demo import DemoResearch
 from .geocode import Geocoder
 from .live import LiveResearch
@@ -58,6 +59,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "live_configured": settings.live_configured and settings.research_mode == "live",
             "map_tile_url": settings.map_tile_url,
             "map_tile_attribution": settings.map_tile_attribution,
+            "billing_configured": settings.billing_configured,
+            "billing_plans": public_plans(),
         }
 
     @app.get("/api/projects")

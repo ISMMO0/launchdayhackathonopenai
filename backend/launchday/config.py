@@ -21,6 +21,12 @@ class Settings(BaseSettings):
     geocoder_user_agent: str = ""
     map_tile_url: str = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
     map_tile_attribution: str = '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>'
+    mollie_api_key: SecretStr = SecretStr("")
+    public_app_url: str = ""
+
+    @property
+    def billing_configured(self) -> bool:
+        return bool(self.mollie_api_key.get_secret_value().strip() and self.public_app_url.strip())
 
     @property
     def live_configured(self) -> bool:

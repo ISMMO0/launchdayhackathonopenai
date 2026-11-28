@@ -58,6 +58,20 @@ npm --prefix frontend run build
 
 For Vite hot reload, start the FastAPI command above on port 8000 and run `npm --prefix frontend run dev` in another terminal.
 
+## Mollie billing configuration
+
+The initial offer catalogue is defined in `backend/launchday/billing.py`:
+one free complete project, then Solo (2 projects/month, €19) or Builder
+(6 projects/month, €39). Configure `MOLLIE_API_KEY` and the public HTTPS
+`PUBLIC_APP_URL` in `backend/.env`; never commit credentials.
+
+The current MVP does not yet have user accounts or project ownership. Therefore
+the plan catalogue is visible through `GET /api/config`, but checkout,
+subscription lifecycle, project quotas, and access control are not enabled yet.
+These require associating each Mollie customer and project with an authenticated
+account before enabling paid access. Mollie recurring payments also require an
+initial customer-authorized payment, then a subscription and reachable webhook.
+
 ## Storage and next step
 
 The MVP uses one API process with one SQLite database and a WAL. Progress and findings are committed before the API returns them. The browser polls only while it has an active run to follow. On shutdown or after a restart, unfinished runs are marked interrupted and any saved findings stay available. Starting another run is an explicit user action.
