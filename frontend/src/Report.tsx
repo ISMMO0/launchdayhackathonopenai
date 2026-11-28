@@ -1,9 +1,8 @@
 import { useCallback, useMemo, useState } from 'react'
 import { ArrowUpRight, MapPin } from 'lucide-react'
 import { CompetitorMap } from './CompetitorMap'
-import type { Company, Config, Fact, Insight, Project, Source } from './api'
+import type { Company, Config, Fact, Project, Source } from './api'
 import { displayDate } from './api'
-import { DemoBadge, StatusPill } from './ui'
 
 const factLabels = { offering: 'Offering', location: 'Address', price: 'Price', rating: 'Rating' }
 const sourceLabels = {
@@ -15,19 +14,6 @@ function SourceLink({ source, label }: { source: Source; label?: string }) {
   return <a className="source-link" href={source.url} target="_blank" rel="noopener noreferrer">
     {label ?? source.title ?? new URL(source.url).hostname}<ArrowUpRight size={13} aria-hidden="true" />
   </a>
-}
-
-function AnalysisNote({ insight, indices, openFact }: {
-  insight: Insight; indices: Map<number, number>; openFact: (id: number) => void
-}) {
-  return <>
-    <p>{insight.text}</p>
-    <div className="evidence-references" aria-label="Supporting findings">
-      {[...new Set(insight.fact_ids)].filter(id => indices.has(id)).map(id => (
-        <button key={id} className="fact-chip" onClick={() => openFact(id)}>Finding {indices.get(id)}</button>
-      ))}
-    </div>
-  </>
 }
 
 function FactRow({ fact, number }: { fact: Fact; number: number }) {
@@ -76,21 +62,15 @@ function CompetitorCard({ company, index, selected, indices, onSelect }: {
   )
 }
 
-export function Report({ project, config }: { project: Project; config: Config }) {
+/** Map plus every competitor's sourced findings. Fact numbering matches `factNumbers`. */
+export function Findings({ project, config }: { project: Project; config: Config }) {
   const [selection, setSelection] = useState<number | null>(null)
-  const indices = useMemo(() => new Map(project.companies.flatMap(company => company.facts).map((fact, i) => [fact.id, i + 1])),
-    [project.companies])
+  const indices = useMemo(() => factNumbers(project), [project])
   const selectFromMap = useCallback((id: number) => {
     setSelection(id)
     document.getElementById('competitor-' + id)?.scrollIntoView({ block: 'nearest' })
   }, [])
   const pinned = useMemo(() => project.companies.filter(company => company.pin), [project.companies])
-
-  function openFact(id: number) {
-    const fact = document.getElementById('fact-' + id)
-    fact?.focus({ preventScroll: true })
-    fact?.scrollIntoView({ block: 'center' })
-  }
 
   function showMap(id: number) {
     setSelection(id)
@@ -98,33 +78,11 @@ export function Report({ project, config }: { project: Project; config: Config }
   }
 
   return (
-    <article className="report" id="report" aria-labelledby="report-title">
-      <header className="report-head">
-        <p className="report-meta"><MapPin size={14} aria-hidden="true" />{project.location}
-          <StatusPill status={project.status} />{project.mode === 'demo' && <DemoBadge />}</p>
-        <h1 id="report-title">{project.idea}</h1>
-        {project.mode === 'demo' && <p className="report-note">Demonstration data only. Competitors, prices and reviews may be fictional fixtures; this is not live market research.</p>}
-        {project.plan && <p className="report-note"><a className="ghost-link" href={'/api/projects/' + encodeURIComponent(project.id) + '/plan.md'}>
-          Download launch plan · revision {project.plan.revision}
-        </a></p>}
-      </header>
-      {project.analysis && (project.analysis.gap || project.analysis.recommendations.length > 0) && (
-        <section className="analysis" aria-labelledby="analysis-title">
-          <h2 id="analysis-title" className="sr-only">Market analysis</h2>
-          {project.analysis.gap && <div className="analysis-gap"><h3>Potential market gap</h3>
-            <AnalysisNote insight={project.analysis.gap} indices={indices} openFact={openFact} /></div>}
-          {project.analysis.recommendations.length > 0 && <div className="analysis-tests"><h3>What to test first</h3><ol>
-            {project.analysis.recommendations.map((item, index) => (
-              <li key={index}><AnalysisNote insight={item} indices={indices} openFact={openFact} /></li>
-            ))}
-          </ol></div>}
-          <p className="analysis-note">A hypothesis drawn from the saved findings, not an observed market fact.</p>
-        </section>
-      )}
+    <div className="findings">
       <CompetitorMap companies={project.companies} config={config} selected={selection} onSelect={selectFromMap} />
       <section aria-labelledby="competitors-title" className="competitors">
         <div className="section-head">
-          <h2 id="competitors-title">Competitor findings</h2>
+          <h2 id="competitors-title">Competitors and sources</h2>
           <p>{indices.size} findings · {pinned.length} mapped · open each source to check it in context</p>
         </div>
         <div className="competitor-list">{project.companies.map((company, index) => (
@@ -132,6 +90,16 @@ export function Report({ project, config }: { project: Project; config: Config }
             indices={indices} onSelect={() => showMap(company.id)} />
         ))}</div>
       </section>
-    </article>
+    </div>
   )
+}
+
+export function factNumbers(project: Project) {
+  return new Map(project.companies.flatMap(company => company.facts).map((fact, i) => [fact.id, i + 1]))
+}
+
+export function openFact(id: number) {
+  const fact = document.getElementById('fact-' + id)
+  fact?.focus({ preventScroll: true })
+  fact?.scrollIntoView({ block: 'center', behavior: 'smooth' })
 }
