@@ -3,15 +3,17 @@ import { createRoot } from 'react-dom/client'
 import { api, readableError } from './api'
 import type { Config, Project, ProjectPage, ProjectSummary } from './api'
 import { Dashboard } from './Dashboard'
+import { Connectors } from './Connectors'
 import { Library } from './Library'
 import { Report } from './Report'
 import { Logo } from './ui'
 import './styles.css'
 
-type Route = { page: 'dashboard'; id: string | null } | { page: 'library' }
+type Route = { page: 'dashboard'; id: string | null } | { page: 'library' } | { page: 'connectors' }
 
 function currentRoute(): Route {
   if (location.hash === '#/library') return { page: 'library' }
+  if (location.hash === '#/connectors') return { page: 'connectors' }
   return { page: 'dashboard', id: location.hash.match(/^#\/projects\/([^/]+)$/)?.[1] ?? null }
 }
 
@@ -119,6 +121,7 @@ function App() {
           <a href="#/library" aria-current={route.page === 'library' ? 'page' : undefined}>
             Research library{projects.length > 0 && <span className="count">{projects.length}{hasMore ? '+' : ''}</span>}
           </a>
+          <a href="#/connectors" aria-current={route.page === 'connectors' ? 'page' : undefined}>Connectors</a>
         </nav>
         <div className="topbar-status">
           <span className={'pulse' + (running ? ' is-live' : '')} aria-hidden="true" />
@@ -132,7 +135,7 @@ function App() {
         </p>
       )}
       <main>
-        {route.page === 'library' ? (
+        {route.page === 'connectors' ? <Connectors /> : route.page === 'library' ? (
           <Library projects={projects} pending={pending} hasMore={hasMore} onMore={() => loadProjects(projects.length)} />
         ) : <>
           <Dashboard config={config} project={current} projectId={id} projects={projects} onCreated={onCreated} />
