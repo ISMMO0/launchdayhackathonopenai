@@ -546,10 +546,10 @@ f"""SELECT revision, {PLAN_TRIGGER}, source_id, change_summary, created_at, leng
         with self.connect() as db:
             return self._fingerprint(db, project_id)
 
-    def knowledge(self, project_id: str, limit: int = 40) -> list[dict]:
+    def knowledge(self, project_id: str) -> list[dict]:
+        """Every saved web note of this project, oldest first. The caller selects what to show the model."""
         with self.connect() as db:
-            rows = db.execute("SELECT * FROM knowledge WHERE project_id = ? ORDER BY id DESC LIMIT ?", (project_id, limit))
-            return [dict(row) for row in rows][::-1]
+            return [dict(row) for row in db.execute("SELECT * FROM knowledge WHERE project_id = ? ORDER BY id", (project_id,))]
 
     @staticmethod
     def _messages(db: sqlite3.Connection, project_id: str, where: str, args: tuple) -> list[dict]:

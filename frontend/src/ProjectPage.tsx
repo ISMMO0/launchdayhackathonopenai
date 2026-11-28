@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Download, MapPin } from 'lucide-react'
 import { api, displayDate, readableError } from './api'
 import type { Claim, Config, Fact, Orchestration, Point, Project } from './api'
+import { ProjectChat } from './ProjectChat'
 import { PrototypePanel } from './PrototypePanel'
 import { Findings, factNumbers, openFact } from './Report'
 import { DemoBadge, StatusPill, factCount, sourceCount } from './ui'
@@ -13,6 +14,7 @@ const SECTIONS = [
   { id: 'plan', label: 'Launch plan' },
   { id: 'competitors', label: 'Competitors' },
   { id: 'mvp', label: 'MVP website' },
+  { id: 'chat', label: 'Ask' },
 ]
 const KIND_COLORS = { offering: 'var(--research)', price: 'var(--saffron)', rating: 'var(--analysis)', location: 'var(--scout)' }
 const BASIS = { evidence: 'Evidence', recommendation: 'Recommendation', assumption: 'Assumption' }
@@ -123,6 +125,7 @@ function Charts({ project }: { project: Project }) {
 export function ProjectPage({ project, config }: { project: Project; config: Config }) {
   const [data, setData] = useState<Orchestration | null>(null)
   const [error, setError] = useState('')
+  const [planVersion, setPlanVersion] = useState(0)      // bumped when the chat appends a plan revision
   const numbers = useMemo(() => factNumbers(project), [project])
   const running = project.status === 'running'
 
@@ -132,7 +135,7 @@ export function ProjectPage({ project, config }: { project: Project; config: Con
       .then(result => { setData(result); setError('') })
       .catch(failure => { if (!controller.signal.aborted) setError(readableError(failure)) })
     return () => controller.abort()
-  }, [project.id, project.status, project.plan?.revision])
+  }, [project.id, project.status, project.plan?.revision, planVersion])
 
   const plan = data?.plan?.sections
   const loading = !data && !error
@@ -141,7 +144,7 @@ export function ProjectPage({ project, config }: { project: Project; config: Con
   const gap = strategy?.gap ?? project.analysis?.gap ?? null
   const stats = [
     ['competitors', project.companies.length], ['findings', factCount(project)], ['sources', sourceCount(project)],
-    ['plan revision', project.plan?.revision ?? '—'],
+    ['plan revision', data?.plan?.revision ?? project.plan?.revision ?? '—'],
   ] as const
 
   return (
@@ -242,6 +245,15 @@ export function ProjectPage({ project, config }: { project: Project; config: Con
             </li>)}</ul>
           </Block>}
           {plan.open_questions.length > 0 && <Block title="Open questions" wide><ul className="plain">{plan.open_questions.map(item => <li key={item}>{item}</li>)}</ul></Block>}
+          {(data?.plan?.research_notes?.length ?? 0) > 0 && <Block title="Supplemental research notes" wide>
+            <p className="analysis-note">Added from the project chat. These are chat answers, not verified competitor findings; a web note is an unverified hypothesis until its source is checked.</p>
+            <ul className="experiments notes">{data!.plan!.research_notes!.map(note => <li key={note.message_id}>
+              <strong>{note.question}</strong>
+              <p><span>{note.basis === 'web_research' ? 'Web research note (unverified hypothesis)' : 'Summary of saved findings'}</span>{note.text}</p>
+              <p className="note-sources">{note.citations.map(citation => <a key={citation.type + citation.id} href={citation.url} target="_blank" rel="noopener noreferrer">{citation.label} · {citation.title || 'source'}</a>)}
+                <small>added {displayDate(note.added_at)}</small></p>
+            </li>)}</ul>
+          </Block>}
         </>}
       </section>
 
@@ -253,6 +265,11 @@ export function ProjectPage({ project, config }: { project: Project; config: Con
       <section id="mvp" className="project-section project-mvp" aria-labelledby="mvp-title">
         <div className="section-head"><h2 id="mvp-title">MVP website</h2><p>A landing page built from this research to test demand.</p></div>
         <PrototypePanel project={project} config={config} />
+      </section>
+
+      <section id="chat" className="project-section project-chat" aria-labelledby="chat-title">
+        <div className="section-head"><h2 id="chat-title">Ask about this project</h2><p>Answers cite saved evidence. Nothing is added to the plan unless you ask.</p></div>
+        <ProjectChat project={project} onPlanChanged={() => setPlanVersion(version => version + 1)} />
       </section>
     </article>
   )
