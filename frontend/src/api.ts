@@ -1,11 +1,23 @@
 export type Mode = 'demo' | 'live'
 export type Status = 'running' | 'complete' | 'partial' | 'failed' | 'interrupted'
 
+export interface BillingPlan {
+  id: 'solo' | 'builder'
+  name: string
+  amount: string
+  currency: 'EUR'
+  interval: string
+  projects_per_month: number
+  description: string
+}
+
 export interface Config {
   mode: Mode
   live_configured: boolean
   map_tile_url: string
   map_tile_attribution: string
+  billing_configured: boolean
+  billing_plans: BillingPlan[]
 }
 
 export interface ProjectSummary {

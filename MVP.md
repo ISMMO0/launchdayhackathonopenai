@@ -65,12 +65,9 @@ one free complete project, then Solo (2 projects/month, €19) or Builder
 (6 projects/month, €39). Configure `MOLLIE_API_KEY` and the public HTTPS
 `PUBLIC_APP_URL` in `backend/.env`; never commit credentials.
 
-The current MVP does not yet have user accounts or project ownership. Therefore
-the plan catalogue is visible through `GET /api/config`, but checkout,
-subscription lifecycle, project quotas, and access control are not enabled yet.
-These require associating each Mollie customer and project with an authenticated
-account before enabling paid access. Mollie recurring payments also require an
-initial customer-authorized payment, then a subscription and reachable webhook.
+Checkout uses `POST /api/billing/checkout` with an email and plan ID, then redirects the customer to Mollie. Mollie calls `POST /api/billing/webhook`; the server verifies the payment through the Mollie API, then creates the recurring subscription. Configure a public HTTPS `PUBLIC_APP_URL` so the webhook can reach the app. The initial payment is charged at checkout, and the subscription starts the following month.
+
+Project ownership and quota enforcement are not implemented yet. The checkout link accepts an email, but it is not yet tied to an authenticated account or to that account’s projects. Do not treat the current payment flow as a production access-control system.
 
 ## Storage and next step
 

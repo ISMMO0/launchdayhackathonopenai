@@ -1,18 +1,19 @@
 import asyncio
 from contextlib import asynccontextmanager
+from urllib.parse import parse_qs
 from uuid import UUID
 
-from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI
 
 from .config import FRONTEND_DIST, Settings
-from .billing import public_plans
+from .billing import BillingService, public_plans
 from .demo import DemoResearch
 from .geocode import Geocoder
 from .live import LiveResearch
-from .models import ProjectInput
+from .models import CheckoutInput, ProjectInput
 from .pipeline import run_project
 from .store import RunInProgress, Store
 
@@ -21,6 +22,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     store = Store(settings.research_db)
     tasks: set[asyncio.Task] = set()
+    billing = BillingService(store, settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -62,6 +64,41 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "billing_configured": settings.billing_configured,
             "billing_plans": public_plans(),
         }
+
+    @app.get("/api/billing/plans")
+    def billing_plans():
+        return {"plans": public_plans(), "configured": settings.billing_configured}
+
+    @app.post("/api/billing/checkout")
+    async def billing_checkout(body: CheckoutInput):
+        if not settings.billing_configured:
+            raise HTTPException(503, "Configure MOLLIE_API_KEY and PUBLIC_APP_URL to enable Mollie.")
+        email = body.email.strip().lower()
+        if len(email) > 254 or email.count("@") != 1 or any(c.isspace() for c in email):
+            raise HTTPException(422, "Enter a valid email address.")
+        try:
+            checkout_url = await billing.checkout(email, body.plan_id)
+        except RuntimeError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(502, "Mollie checkout is unavailable.") from exc
+        return {"checkout_url": checkout_url}
+
+    @app.post("/api/billing/webhook")
+    async def mollie_webhook(request: Request):
+        if not settings.billing_configured:
+            raise HTTPException(503, "Mollie is not configured.")
+        try:
+            fields = parse_qs((await request.body()).decode("utf-8"))
+            payment_id = fields.get("id", [""])[0]
+            if not payment_id:
+                raise ValueError("Missing payment id")
+            await billing.handle_webhook(payment_id)
+        except (UnicodeDecodeError, ValueError):
+            raise HTTPException(400, "Invalid Mollie webhook.")
+        except Exception as exc:
+            raise HTTPException(503, "Could not process Mollie webhook.") from exc
+        return {"ok": True}
 
     @app.get("/api/projects")
     def list_projects(limit: int = Query(25, ge=1, le=50), offset: int = Query(0, ge=0)):

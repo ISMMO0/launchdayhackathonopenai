@@ -5,6 +5,7 @@ import { api, readableError } from './api'
 import type { Config, Project, ProjectPage, ProjectSummary } from './api'
 import { DemoBadge, Hero, ModeNotice, ProjectList, Workspace } from './Workspace'
 import { Report } from './Report'
+import { BillingOffers } from './BillingOffers'
 import './styles.css'
 
 function currentProject() {
@@ -120,7 +121,12 @@ function App() {
               {detailError && <p role="alert" className="banner-error">{detailError} <button className="text-button" onClick={() => setAttempt(attempt + 1)}>Retry</button></p>}
               {project?.id === id && config ? <Report key={id} project={project} config={config} /> : !detailError && <p role="status" className="card list-state">Loading report…</p>}
             </div>
-          ) : <Workspace config={config} onCreated={onCreated} />}
+          ) : <div>
+            <Workspace config={config} onCreated={onCreated} />
+            {config?.billing_configured && projects.some(row => row.status === 'complete') && (
+              <BillingOffers plans={config.billing_plans} />
+            )}
+          </div>}
           <div className="sidebar">
             {listError && <p className="banner-error" role="alert">{listError} <button className="text-button" onClick={() => loadProjects()}>Retry</button></p>}
             <ProjectList projects={projects} pending={pending} hasMore={hasMore} selected={id} onMore={() => loadProjects(projects.length)} />

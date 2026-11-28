@@ -37,6 +37,11 @@ class ProjectInput(BaseModel):
     location: Location
 
 
+class CheckoutInput(BaseModel):
+    email: str
+    plan_id: Literal["solo", "builder"]
+
+
 class ModelOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

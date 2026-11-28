@@ -1,4 +1,14 @@
+import asyncio
+import calendar
 from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from urllib.parse import quote
+from uuid import uuid4
+
+import httpx
+
+from .config import Settings
+from .store import Store
 
 
 @dataclass(frozen=True)
@@ -11,33 +21,162 @@ class Plan:
 
 
 PLANS = {
-    "solo": Plan(
-        key="solo",
-        name="Solo",
-        amount="19.00",
-        projects_per_month=2,
-        description="For an independent founder exploring a couple of projects.",
-    ),
-    "builder": Plan(
-        key="builder",
-        name="Builder",
-        amount="39.00",
-        projects_per_month=6,
-        description="For a founder developing several project ideas each month.",
-    ),
+    "solo": Plan("solo", "Solo", "19.00", 2, "For an independent founder exploring a couple of projects."),
+    "builder": Plan("builder", "Builder", "39.00", 6, "For a founder developing several project ideas each month."),
 }
 
 
 def public_plans() -> list[dict]:
     return [
-        {
-            "id": plan.key,
-            "name": plan.name,
-            "amount": plan.amount,
-            "currency": "EUR",
-            "interval": "1 month",
-            "projects_per_month": plan.projects_per_month,
-            "description": plan.description,
-        }
-        for plan in PLANS.values()
+        {"id": p.key, "name": p.name, "amount": p.amount, "currency": "EUR",
+         "interval": "1 month", "projects_per_month": p.projects_per_month, "description": p.description}
+        for p in PLANS.values()
     ]
+
+
+def next_month(value: date) -> date:
+    year = value.year + (value.month == 12)
+    month = 1 if value.month == 12 else value.month + 1
+    return date(year, month, min(value.day, calendar.monthrange(year, month)[1]))
+
+
+class MollieGateway:
+    def __init__(self, settings: Settings):
+        self.api_key = settings.mollie_api_key.get_secret_value().strip()
+        self.base_url = settings.public_app_url.rstrip("/")
+
+    async def request(self, method: str, path: str, payload: dict | None = None,
+                      idempotency_key: str | None = None) -> dict:
+        headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+        if idempotency_key:
+            headers["Idempotency-Key"] = idempotency_key
+        async with httpx.AsyncClient(timeout=15) as client:
+            response = await client.request(method, "https://api.mollie.com/v2" + path,
+                                            headers=headers, json=payload)
+            response.raise_for_status()
+            return response.json() if response.content else {}
+
+    async def create_customer(self, email: str) -> dict:
+        return await self.request("POST", "/customers", {"name": email, "email": email},
+                                  idempotency_key=str(uuid4()))
+
+    async def create_first_payment(self, customer_id: str, checkout_id: str, plan: Plan) -> dict:
+        return await self.request("POST", "/payments", {
+            "amount": {"currency": "EUR", "value": plan.amount},
+            "description": f"Fieldwork {plan.name} — first month",
+            "customerId": customer_id,
+            "sequenceType": "first",
+            "redirectUrl": self.base_url + "/#/billing",
+            "webhookUrl": self.base_url + "/api/billing/webhook",
+            "metadata": {"checkout_id": checkout_id, "plan_id": plan.key},
+        }, idempotency_key=checkout_id)
+
+    async def get_payment(self, payment_id: str) -> dict:
+        return await self.request("GET", "/payments/" + quote(payment_id, safe=""))
+
+    async def create_subscription(self, customer_id: str, checkout_id: str, plan: Plan) -> dict:
+        return await self.request("POST", f"/customers/{quote(customer_id, safe='')}/subscriptions", {
+            "amount": {"currency": "EUR", "value": plan.amount},
+            "interval": "1 month",
+            "startDate": next_month(date.today()).isoformat(),
+            "description": f"Fieldwork {plan.name} monthly",
+            "webhookUrl": self.base_url + "/api/billing/webhook",
+            "metadata": {"checkout_id": checkout_id, "plan_id": plan.key},
+        }, idempotency_key=checkout_id)
+
+
+class BillingService:
+    def __init__(self, store: Store, settings: Settings):
+        self.store = store
+        self.gateway = MollieGateway(settings)
+        self.webhook_lock = asyncio.Lock()
+
+    async def checkout(self, email: str, plan_key: str) -> str:
+        plan = PLANS[plan_key]
+        with self.store.connect() as db:
+            row = db.execute("SELECT customer_id FROM billing_customers WHERE email=?", (email,)).fetchone()
+        if row:
+            customer_id = row["customer_id"]
+        else:
+            customer = await self.gateway.create_customer(email)
+            customer_id = customer["id"]
+            with self.store.connect(write=True) as db:
+                db.execute("INSERT OR IGNORE INTO billing_customers (email, customer_id) VALUES (?, ?)",
+                           (email, customer_id))
+                row = db.execute("SELECT customer_id FROM billing_customers WHERE email=?", (email,)).fetchone()
+                customer_id = row["customer_id"]
+
+        checkout_id = str(uuid4())
+        with self.store.connect(write=True) as db:
+            db.execute(
+                "INSERT INTO billing_checkouts (id,email,customer_id,plan_id,status,created_at) VALUES (?,?,?,?,?,?)",
+                (checkout_id, email, customer_id, plan_key, "creating", datetime.now(timezone.utc).isoformat()),
+            )
+        try:
+            payment = await self.gateway.create_first_payment(customer_id, checkout_id, plan)
+            checkout_url = payment.get("_links", {}).get("checkout", {}).get("href")
+            if not checkout_url:
+                raise ValueError("Mollie did not return a checkout URL")
+        except (httpx.HTTPError, KeyError, ValueError) as exc:
+            with self.store.connect(write=True) as db:
+                db.execute("UPDATE billing_checkouts SET status='failed' WHERE id=?", (checkout_id,))
+            raise RuntimeError("Mollie could not create the checkout.") from exc
+        with self.store.connect(write=True) as db:
+            db.execute("UPDATE billing_checkouts SET payment_id=?, status='open' WHERE id=?",
+                       (payment["id"], checkout_id))
+        return checkout_url
+
+    async def handle_webhook(self, payment_id: str) -> None:
+        async with self.webhook_lock:
+            payment = await self.gateway.get_payment(payment_id)
+            checkout_id = (payment.get("metadata") or {}).get("checkout_id")
+            if payment.get("sequenceType") == "first" and checkout_id:
+                with self.store.connect() as db:
+                    attempt = db.execute("SELECT * FROM billing_checkouts WHERE id=?", (checkout_id,)).fetchone()
+                if not attempt or attempt["customer_id"] != payment.get("customerId"):
+                    return
+                plan = PLANS.get(attempt["plan_id"])
+                if not plan or payment.get("amount") != {"currency": "EUR", "value": plan.amount}:
+                    return
+                if payment.get("status") != "paid" or attempt["subscription_id"]:
+                    return
+                with self.store.connect(write=True) as db:
+                    db.execute("UPDATE billing_checkouts SET status='activating' WHERE id=?", (checkout_id,))
+                subscription = await self.gateway.create_subscription(attempt["customer_id"], checkout_id, plan)
+                start = date.today()
+                end = next_month(start)
+                with self.store.connect(write=True) as db:
+                    db.execute(
+                        """INSERT INTO billing_subscriptions
+                        (customer_id,email,mollie_subscription_id,plan_id,status,period_start,period_end,last_payment_id)
+                        VALUES (?,?,?,?,?,?,?,?)
+                        ON CONFLICT(customer_id) DO UPDATE SET email=excluded.email,
+                        mollie_subscription_id=excluded.mollie_subscription_id, plan_id=excluded.plan_id,
+                        status='active', period_start=excluded.period_start, period_end=excluded.period_end,
+                        last_payment_id=excluded.last_payment_id""",
+                        (attempt["customer_id"],attempt["email"],subscription["id"],plan.key,
+                         "active",start.isoformat(),end.isoformat(),payment_id),
+                    )
+                    db.execute("UPDATE billing_checkouts SET status='active', subscription_id=? WHERE id=?",
+                               (subscription["id"], checkout_id))
+                return
+
+            subscription_id = payment.get("subscriptionId")
+            if not subscription_id:
+                return
+            with self.store.connect() as db:
+                current = db.execute("SELECT * FROM billing_subscriptions WHERE mollie_subscription_id=?",
+                                     (subscription_id,)).fetchone()
+            if not current or current["customer_id"] != payment.get("customerId") or current["last_payment_id"] == payment_id:
+                return
+            if payment.get("status") == "paid":
+                start = date.fromisoformat(current["period_end"])
+                end = next_month(start)
+                with self.store.connect(write=True) as db:
+                    db.execute("""UPDATE billing_subscriptions SET status='active',period_start=?,period_end=?,
+                        last_payment_id=? WHERE mollie_subscription_id=?""",
+                        (start.isoformat(),end.isoformat(),payment_id,subscription_id))
+            elif payment.get("status") in {"failed", "canceled", "expired"}:
+                with self.store.connect(write=True) as db:
+                    db.execute("UPDATE billing_subscriptions SET status='past_due' WHERE mollie_subscription_id=?",
+                               (subscription_id,))

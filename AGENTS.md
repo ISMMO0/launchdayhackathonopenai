@@ -19,7 +19,7 @@ Implemented:
 - A deterministic, explicitly labeled demo and a separate OpenAI live path.
 - Local read-only MCP tools over the same database.
 
-Implemented: a static Mollie plan catalogue and environment settings. Not implemented: checkout, subscription lifecycle, authentication, project ownership, quota enforcement, background Watcher/Upgrader jobs, voice, embeddings/vector search, a general chatbot, full business plans, or production deployment. LangGraph is not used in the current MVP; orchestration is plain asyncio.
+Implemented: a static Mollie plan catalogue, environment settings, initial-payment checkout, and subscription creation from verified webhooks. Not implemented: account authentication, project ownership, quota enforcement, background Watcher/Upgrader jobs, voice, embeddings/vector search, a general chatbot, full business plans, or production deployment. LangGraph is not used in the current MVP; orchestration is plain asyncio.
 
 ## Architecture and where to edit
 
