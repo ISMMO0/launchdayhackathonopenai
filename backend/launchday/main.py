@@ -72,7 +72,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/billing/checkout")
     async def billing_checkout(body: CheckoutInput):
         if not settings.billing_configured:
-            raise HTTPException(503, "Configure MOLLIE_API_KEY and PUBLIC_APP_URL to enable Mollie.")
+            raise HTTPException(503, "Set MOLLIE_API_KEY and PUBLIC_APP_URL, or enable local test mode with a Mollie test key.")
         email = body.email.strip().lower()
         if len(email) > 254 or email.count("@") != 1 or any(c.isspace() for c in email):
             raise HTTPException(422, "Enter a valid email address.")
