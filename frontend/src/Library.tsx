@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, MapPin } from 'lucide-react'
 import { api, displayDate } from './api'
 import type { Project, ProjectSummary } from './api'
+import { LiquidMetalHover } from './LiquidMetal'
+import { NeuralBrain } from './NeuralBrain'
 import { DemoBadge, StatusPill, factCount } from './ui'
 
 const PALETTE = ['#8052ff', '#ffb829', '#2ed3b7', '#e255c9', '#4c8dff']
@@ -20,20 +22,24 @@ function Constellation({ id, names }: { id: string; names: string[] }) {
   const sparks = Array.from({ length: 34 }, () => ({
     x: r() * 400, y: r() * 190, s: 1.6 + r() * 2.2, a: r() * 6.28, c: PALETTE[Math.floor(r() * PALETTE.length)], o: 0.25 + r() * 0.5,
   }))
+  // Same layout as the project page: alternate left and right of the brain, curving inward.
   const nodes = names.map((name, index) => {
-    const angle = -Math.PI / 2 + (index / Math.max(1, names.length)) * Math.PI * 2 + 0.35
-    return { name, x: 200 + Math.cos(angle) * 128, y: 96 + Math.sin(angle) * 58 }
+    const side = index % 2 ? 1 : -1
+    const count = side < 0 ? Math.ceil(names.length / 2) : Math.floor(names.length / 2)
+    const t = count === 1 ? 0.5 : Math.floor(index / 2) / (count - 1)
+    const y = 92 + (t - 0.5) * (count === 1 ? 0 : count === 2 ? 76 : 104)
+    return { name, x: 200 + side * (128 - Math.abs(t - 0.5) * (count > 1 ? 24 : 0)), y }
   })
   return (
-    <svg className="constellation" viewBox="0 0 400 190" aria-hidden="true">
+    <div className="constellation-thumb" aria-hidden="true">
+    <NeuralBrain stage="idle" rings={Math.max(1, names.length)} frame={{ center: 0.505, size: 0.19 }} lite />
+    <svg className="constellation" viewBox="0 0 400 190">
       {sparks.map((spark, index) => {
         const points = [0, 2.094, 4.189].map(offset =>
           `${spark.x + Math.cos(spark.a + offset) * spark.s},${spark.y + Math.sin(spark.a + offset) * spark.s}`).join(' ')
         return <polygon key={index} points={points} fill="none" stroke={spark.c} strokeOpacity={spark.o} strokeWidth="0.8" />
       })}
-      {nodes.map(node => <line key={node.name} x1="200" y1="96" x2={node.x} y2={node.y} stroke="#fff" strokeOpacity="0.14" />)}
-      <circle cx="200" cy="96" r="22" fill="#ffb829" opacity="0.12" />
-      <circle cx="200" cy="96" r="8" fill="#ffb829" />
+      <g className="constellation-links">{nodes.map(node => <line key={node.name} x1="200" y1="96" x2={node.x} y2={node.y} stroke="#fff" strokeOpacity="0.18" />)}</g>
       {nodes.map(node => (
         <g key={node.name}>
           <circle cx={node.x} cy={node.y} r="11" fill="#000" stroke="#fff" strokeOpacity="0.55" />
@@ -44,6 +50,7 @@ function Constellation({ id, names }: { id: string; names: string[] }) {
         </g>
       ))}
     </svg>
+    </div>
   )
 }
 
@@ -87,7 +94,7 @@ export function Library({ projects, pending, hasMore, onMore }: {
         {projects.map(project => {
           const detail = details[project.id]
           return (
-            <li key={project.id}>
+            <li key={project.id}><LiquidMetalHover>
               <a className="library-card" href={'#/library/' + project.id}>
                 <Constellation id={project.id} names={detail?.companies.map(company => company.name) ?? []} />
                 <div className="library-body">
@@ -101,7 +108,7 @@ export function Library({ projects, pending, hasMore, onMore }: {
                   </p>
                 </div>
               </a>
-            </li>
+            </LiquidMetalHover></li>
           )
         })}
       </ul>

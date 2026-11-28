@@ -49,8 +49,9 @@ One FastAPI process serves the built React app and JSON API. The browser polls p
 | `frontend/src/main.tsx` | App state, hash routes (`#/`, `#/projects/{id}` live run, `#/library`, `#/library/{id}` project page), API loading and polling |
 | `frontend/src/Dashboard.tsx` | Query bar, agent status, live feed, stage pacing over the brain; a finished run links to its project page |
 | `frontend/src/NeuralBrain.tsx` | Canvas particle brain; animation reacts to the run stage only (no data of its own) |
-| `frontend/src/Library.tsx` | Research library of saved projects |
-| `frontend/src/ProjectPage.tsx` | One project: competitors orbiting a small `NeuralBrain`, report title, launch-plan and MVP cards, and collapsible Summary, Market data, Launch plan, Competitors, Sources, MVP and Ask panels (with supplemental research notes in the plan). Logos load from Google's favicon service, with a monogram fallback |
+| `frontend/src/Library.tsx` | Research library of saved projects; each card shows its competitors around a lite `NeuralBrain` |
+| `frontend/src/LiquidMetal.tsx` | `LiquidMetalHover`: liquid-metal ring on hover/focus (`@paper-design/shaders`), mounted only while visible; used on library, plan and pricing cards |
+| `frontend/src/ProjectPage.tsx` | One project: competitors orbiting a small `NeuralBrain`, report title, launch-plan and MVP cards, and the project chat under them, then collapsible Summary, Market data, Launch plan, Competitors, Sources and MVP panels (with supplemental research notes in the plan). Logos load from Google's favicon service, with a monogram fallback |
 | `frontend/src/ProjectChat.tsx` | Chat section of the project page: history, labels, citations, add-to-plan |
 | `frontend/src/Plans.tsx` | Plans page at `#/billing` (the Mollie return URL): plan cards from `BillingOffers`, a note after returning from checkout |
 | `frontend/src/Connectors.tsx` | Connectors page: local MCP setup snippets (no backend calls) |
