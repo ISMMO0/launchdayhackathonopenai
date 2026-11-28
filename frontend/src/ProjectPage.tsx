@@ -1,11 +1,12 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, BarChart3, ChevronDown, Download, FileText, Globe2, Layers, LoaderCircle,
-  MapPin, MessagesSquare, PanelsTopLeft, Route, Users,
+  Map as MapIcon, MapPin, MessagesSquare, PanelsTopLeft, Route, Users,
 } from 'lucide-react'
 import { api, displayDate, readableError } from './api'
-import type { Claim, Config, Fact, Orchestration, Point, Project, Source } from './api'
+import type { Claim, Config, Fact, MapData, Orchestration, Point, Project, Source } from './api'
+import { AREA_LETTERS, MarketMap } from './MarketMap'
 import { ProjectChat } from './ProjectChat'
 import { PrototypePanel, usePrototype } from './PrototypePanel'
 import type { PrototypeState } from './PrototypePanel'
@@ -14,7 +15,7 @@ import { LiquidMetalHover } from './LiquidMetal'
 import { NeuralBrain } from './NeuralBrain'
 import { CodexMark, DemoBadge, StatusPill, factCount, host } from './ui'
 
-type PanelId = 'summary' | 'market' | 'plan' | 'competitors' | 'sources' | 'mvp'
+type PanelId = 'summary' | 'map' | 'market' | 'plan' | 'competitors' | 'sources' | 'mvp'
 
 const KIND_COLORS = { offering: 'var(--research)', price: 'var(--saffron)', rating: 'var(--analysis)', location: 'var(--scout)' }
 const BASIS = { evidence: 'Evidence', recommendation: 'Recommendation', assumption: 'Assumption' }
@@ -332,6 +333,9 @@ export function ProjectPage({ project, config }: { project: Project; config: Con
   const [error, setError] = useState('')
   const [open, setOpen] = useState<Set<PanelId>>(() => new Set(['summary']))
   const [planVersion, setPlanVersion] = useState(0)      // bumped when the chat appends a plan revision
+  const [mapData, setMapData] = useState<MapData | null>(null)
+  const [area, setArea] = useState<number | null>(null)
+  const selectArea = useCallback((index: number) => setArea(index), [])
   const numbers = useMemo(() => factNumbers(project), [project])
   const sources = useMemo(() => collectSources(project), [project])
   const prototype = usePrototype(project, config)
@@ -342,6 +346,14 @@ export function ProjectPage({ project, config }: { project: Project; config: Con
     api<Orchestration>('/projects/' + encodeURIComponent(project.id) + '/orchestration', { signal: controller.signal })
       .then(result => { setData(result); setError('') })
       .catch(failure => { if (!controller.signal.aborted) setError(readableError(failure)) })
+    return () => controller.abort()
+  }, [project.id, project.status, project.plan?.revision, planVersion])
+
+  useEffect(() => {
+    if (project.status === 'running') return
+    const controller = new AbortController()
+    api<MapData>('/projects/' + encodeURIComponent(project.id) + '/map', { signal: controller.signal })
+      .then(setMapData).catch(() => { if (!controller.signal.aborted) setMapData(null) })
     return () => controller.abort()
   }, [project.id, project.status, project.plan?.revision, planVersion])
 
@@ -431,6 +443,42 @@ export function ProjectPage({ project, config }: { project: Project; config: Con
               {strategy.assumptions.length > 0 && <Block title="Assumptions to check"><ul className="plain">{strategy.assumptions.map(item => <li key={item}>{item}</li>)}</ul></Block>}
             </div>}
             <p className="analysis-note">Strategy and plan are hypotheses drawn from the saved findings, not observed market facts.</p>
+          </Panel>
+
+          <Panel id="map" icon={<MapIcon size={18} />} title="Map" open={open.has('map')} onToggle={() => toggle('map')}
+            meta={`${project.companies.filter(company => company.pin).length} competitors pinned · ${mapData?.areas.length ?? 0} suggested area${mapData?.areas.length === 1 ? '' : 's'}${mapData?.target ? ' · ' + mapData.location + ' outlined' : ''}`}>
+            <div className="map-legend" aria-hidden="true">
+              <span><i className="legend-target" />Your target area</span>
+              <span><i className="legend-area" />Suggested area</span>
+              <span><i className="legend-pin" />Competitor</span>
+            </div>
+            <MarketMap companies={project.companies} config={config} data={mapData} selected={area} onSelect={selectArea} />
+            {mapData && !mapData.geocoding && <p className="map-note">{project.mode === 'demo'
+              ? 'Demo mode never looks places up, so only fixture pins are shown. Live research places your target area and suggested areas.'
+              : 'Place lookup is off. Set GEOCODER_URL and GEOCODER_USER_AGENT on the server to outline your target area and place suggestions.'}</p>}
+            {mapData?.geocoding && !mapData.target && mapData.location && <p className="map-note">“{mapData.location}” was not found on OpenStreetMap, so suggested areas cannot be placed.</p>}
+            <h3 className="areas-title">Where to consider opening</h3>
+            {mapData?.areas.length ? <ul className="areas">{mapData.areas.map((item, index) => (
+              <li key={item.name} className={area === index ? 'is-selected' : ''}>
+                <button className="area-letter" onClick={() => selectArea(index)} disabled={!item.place}
+                  aria-label={item.place ? `Show ${item.name} on the map` : `${item.name} is not on the map`}>{AREA_LETTERS[index]}</button>
+                <div>
+                  <strong>{item.name}</strong>
+                  <p>{item.rationale}</p>
+                  <p className="area-verify"><span>Verify first</span>{item.conditions}</p>
+                  <div className="claim-meta">
+                    <span className="basis basis-recommendation">Suggestion</span>
+                    <Chips ids={item.fact_ids} numbers={numbers} />
+                    {item.place ? <a className="source-link" href={item.place.source.url} target="_blank" rel="noopener noreferrer">
+                      Approximate area on OpenStreetMap<ArrowUpRight size={12} aria-hidden="true" /></a>
+                      : <small>Not found on the map</small>}
+                  </div>
+                </div>
+              </li>
+            ))}</ul> : <p className="chart-empty">{project.mode === 'demo'
+              ? 'Demo fixtures contain no neighbourhood evidence, so no specific areas are suggested.'
+              : 'No specific areas were suggested: the business may be online, the evidence too thin, or the research ran before this feature. Run new research to get suggestions.'}</p>}
+            <p className="analysis-note">Suggested areas are hypotheses from the Strategist, tied to saved findings. No footfall, rent or demographic data was collected.</p>
           </Panel>
 
           <Panel id="market" icon={<BarChart3 size={18} />} title="Market data" open={open.has('market')} onToggle={() => toggle('market')}

@@ -5,7 +5,7 @@ ID that is not stored for the project is dropped, and so is any evidence-based i
 """
 import copy
 
-from .models import AnalystOutput, Claim, Experiment, Insight, MarketAnalysis, Option, PlanDraft, Point, Strategy
+from .models import AnalystOutput, Area, Claim, Experiment, Insight, MarketAnalysis, Option, PlanDraft, Point, Strategy
 
 CLAIM_LISTS = (
     "executive_summary", "target_users", "opportunity", "alternatives", "scope", "distribution", "pricing_logic",
@@ -61,9 +61,16 @@ def validate_strategy(output: Strategy, known: set[int]) -> Strategy | None:
         ids = _ids(option.fact_ids, known)
         if name and rationale and conditions and ids:      # an option without conditions is not conditional
             options.append(Option(name=name, rationale=rationale, conditions=conditions, fact_ids=ids))
+    areas = []
+    for area in output.areas:
+        name, rationale, conditions = _text(area.name, 80), _text(area.rationale), _text(area.conditions)
+        ids = _ids(area.fact_ids, known)
+        if name and rationale and conditions and ids:      # a place to open must say why and what to verify
+            areas.append(Area(name=name, rationale=rationale, conditions=conditions, fact_ids=ids))
     clean = Strategy(
         gap=one(output.gap), positioning=one(output.positioning), how_to_compete=_points(output.how_to_compete, known)[:4],
-        options=options[:3], assumptions=_strings(output.assumptions), counterevidence=_points(output.counterevidence, known),
+        options=options[:3], areas=areas[:3], assumptions=_strings(output.assumptions),
+        counterevidence=_points(output.counterevidence, known),
     )
     if not (clean.gap or clean.positioning) or not (clean.assumptions or clean.counterevidence):
         return None
@@ -301,6 +308,11 @@ def render_markdown(s: dict) -> str:
         for option in strategy["options"]:
             out.extend([f"- **{option['name']}.** {option['rationale']} {cite(option['fact_ids'])}",
                         f"  - *Holds only if:* {option['conditions']}"])
+        if physical and strategy.get("areas"):
+            out.extend(["", "Specific areas to consider (suggestions to verify on site, not findings):", ""])
+            for area in strategy["areas"]:
+                out.extend([f"- **{area['name']}.** {area['rationale']} {cite(area['fact_ids'])}",
+                            f"  - *Verify first:* {area['conditions']}"])
         claims(plan["distribution"])
 
     if plan["pricing_logic"]:

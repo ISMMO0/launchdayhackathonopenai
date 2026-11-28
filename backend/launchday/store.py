@@ -747,6 +747,22 @@ f"""SELECT revision, {PLAN_TRIGGER}, change_summary, created_at FROM plan_revisi
                 return False, None
             return True, Pin.model_validate_json(row["result"]) if row["result"] else None
 
+    def get_place(self, cache_key: str) -> tuple[bool, dict | None]:
+        """Area lookups share the geocode cache; a cached None means OpenStreetMap had no match."""
+        with self.connect() as db:
+            row = db.execute("SELECT result FROM geocodes WHERE cache_key = ?", (cache_key,)).fetchone()
+            if row is None:
+                return False, None
+            return True, json.loads(row["result"]) if row["result"] else None
+
+    def save_place(self, cache_key: str, place: dict | None) -> None:
+        with self.connect(write=True) as db:
+            db.execute(
+                """INSERT INTO geocodes (cache_key, result, checked_at) VALUES (?, ?, ?)
+                ON CONFLICT(cache_key) DO UPDATE SET result = excluded.result, checked_at = excluded.checked_at""",
+                (cache_key, json.dumps(place) if place else None, now().isoformat()),
+            )
+
     def save_geocode(self, cache_key: str, pin: Pin | None) -> None:
         with self.connect(write=True) as db:
             db.execute(
