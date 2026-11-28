@@ -48,11 +48,11 @@ One FastAPI process serves the built React app and JSON API. The browser polls p
 | `frontend/src/Dashboard.tsx` | Query bar, agent status, live feed, stage pacing over the brain; a finished run links to its project page |
 | `frontend/src/NeuralBrain.tsx` | Canvas particle brain; animation reacts to the run stage only (no data of its own) |
 | `frontend/src/Library.tsx` | Research library of saved projects |
-| `frontend/src/ProjectPage.tsx` | One project: summary, strategy, market-data charts, launch plan, competitors and the MVP website |
+| `frontend/src/ProjectPage.tsx` | One project: competitor logo marquee, report title, launch-plan and MVP cards, and collapsible Summary, Market data, Launch plan, Competitors, Sources and MVP panels. Logos load from Google's favicon service, with a monogram fallback |
 | `frontend/src/Connectors.tsx` | Connectors page: local MCP setup snippets (no backend calls) |
 | `frontend/src/Report.tsx` | `Findings`: map plus competitor findings and source links, used on the project page |
 | `frontend/src/ui.tsx` | Shared badges, logo and project stage/count helpers |
-| `frontend/src/PrototypePanel.tsx` | MVP website: explicit Generate button, build polling and simulated signup |
+| `frontend/src/PrototypePanel.tsx` | `usePrototype` build state shared by the project page card and panel; explicit Generate button, build polling and simulated signup |
 | `frontend/src/CompetitorMap.tsx` | Leaflet map and linked selection |
 | `frontend/src/api.ts`, `styles.css` | API/types and styling |
 | `run-demo` | Install/build frontend, then start the backend explicitly in demo mode |

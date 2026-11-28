@@ -1,21 +1,23 @@
-import { useEffect, useMemo, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, Download, MapPin } from 'lucide-react'
+import {
+  ArrowLeft, ArrowRight, ArrowUpRight, BarChart3, ChevronDown, Download, FileText, Globe2, Layers, LoaderCircle,
+  MapPin, PanelsTopLeft, Route, Users,
+} from 'lucide-react'
 import { api, displayDate, readableError } from './api'
-import type { Claim, Config, Fact, Orchestration, Point, Project } from './api'
-import { PrototypePanel } from './PrototypePanel'
+import type { Claim, Config, Fact, Orchestration, Point, Project, Source } from './api'
+import { PrototypePanel, usePrototype } from './PrototypePanel'
+import type { PrototypeState } from './PrototypePanel'
 import { Findings, factNumbers, openFact } from './Report'
-import { DemoBadge, StatusPill, factCount, sourceCount } from './ui'
+import { DemoBadge, StatusPill, factCount, host } from './ui'
 
-const SECTIONS = [
-  { id: 'summary', label: 'Summary' },
-  { id: 'charts', label: 'Market data' },
-  { id: 'plan', label: 'Launch plan' },
-  { id: 'competitors', label: 'Competitors' },
-  { id: 'mvp', label: 'MVP website' },
-]
+type PanelId = 'summary' | 'market' | 'plan' | 'competitors' | 'sources' | 'mvp'
+
 const KIND_COLORS = { offering: 'var(--research)', price: 'var(--saffron)', rating: 'var(--analysis)', location: 'var(--scout)' }
 const BASIS = { evidence: 'Evidence', recommendation: 'Recommendation', assumption: 'Assumption' }
+const METHODS: Record<Source['method'], string> = {
+  web_open: 'Page opened', web_search: 'Search result', demo_fixture: 'Demo fixture', geocode: 'Address match',
+}
 const PLAN_SECTIONS = [
   ['target_users', 'Target users'], ['opportunity', 'Opportunity'], ['alternatives', 'What customers use today'],
   ['scope', 'Product or service scope'], ['distribution', 'Distribution'], ['pricing_logic', 'Pricing logic'],
@@ -25,15 +27,55 @@ const TIMELINE = [
   ['before_launch', 'Before launch'], ['first_week', 'First week'], ['days_30', '30 days'], ['days_60', '60 days'], ['days_90', '90 days'],
 ] as const
 
-function scrollTo(id: string) {
-  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+/** Finding chips open the Competitors panel, then scroll to the cited fact. */
+const RevealFact = createContext<(id: number) => void>(openFact)
+
+function logo(domain: string) {
+  return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`
+}
+
+function Logo({ domain, name }: { domain: string; name: string }) {
+  const [failed, setFailed] = useState(false)
+  return failed ? <span className="logo-mark" aria-hidden="true">{name.trim()[0]?.toUpperCase()}</span>
+    : <img className="logo-mark" src={logo(domain)} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+}
+
+/** "A hands-on design workshop gallery" + "New York City" → "Launching a hands-on design workshop gallery in New York City". */
+export function reportTitle(project: Project) {
+  const idea = (project.brief?.idea || project.idea).trim().replace(/[.!?]+$/, '')
+    .replace(/^(?:(?:i|we)\s+(?:want|would like|'d like|plan|am going|are going|'m going)\s+to\s+)?(?:open|start|launch|build|create|run)\s+/i, '')
+  const location = (project.brief?.location || project.location).trim()
+  const body = /^(a|an|the|my|our)\s/i.test(idea) ? idea[0].toLowerCase() + idea.slice(1)
+    : (/^[aeiou]/i.test(idea) ? 'an ' : 'a ') + idea[0].toLowerCase() + idea.slice(1)
+  return `Launching ${body}${location && !idea.toLowerCase().includes(location.toLowerCase()) ? ' in ' + location : ''}`
+}
+
+function Marquee({ project }: { project: Project }) {
+  if (!project.companies.length) return null
+  const base = project.companies
+  const loop = Array.from({ length: Math.max(1, Math.ceil(8 / base.length)) }, () => base).flat()
+  return (
+    <section className="marquee" aria-label="Competitors found">
+      <ul className="marquee-track">
+        {[...loop, ...loop].map((company, index) => (
+          <li key={index} aria-hidden={index >= loop.length || undefined}>
+            <a href={company.website} target="_blank" rel="noopener noreferrer" tabIndex={index >= loop.length ? -1 : undefined}>
+              <Logo domain={company.domain} name={company.name} />
+              <span><strong>{company.name}</strong><small>{company.domain}</small></span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
 }
 
 function Chips({ ids, numbers }: { ids: number[]; numbers: Map<number, number> }) {
+  const reveal = useContext(RevealFact)
   const known = [...new Set(ids)].filter(id => numbers.has(id))
   if (!known.length) return null
   return <span className="chips">{known.map(id => (
-    <button key={id} className="fact-chip" onClick={() => openFact(id)}>Finding {numbers.get(id)}</button>
+    <button key={id} className="fact-chip" onClick={() => reveal(id)}>Finding {numbers.get(id)}</button>
   ))}</span>
 }
 
@@ -57,20 +99,29 @@ function Block({ title, children, wide }: { title: string; children: ReactNode; 
 }
 
 function Bars({ rows, empty }: { rows: { key: string | number; label: string; sub?: string; value: number; display: string; color?: string; fact?: number }[]; empty: string }) {
+  const reveal = useContext(RevealFact)
   if (!rows.length) return <p className="chart-empty">{empty}</p>
   const max = Math.max(...rows.map(row => row.value)) || 1
   return <ul className="bars">{rows.map(row => (
     <li key={row.key}>
       <div className="bar-label"><span>{row.label}</span>{row.sub && <small>{row.sub}</small>}</div>
       <div className="bar-track"><span style={{ width: Math.max(3, row.value / max * 100) + '%', background: row.color }} /></div>
-      {row.fact ? <button className="bar-value" onClick={() => openFact(row.fact!)}>{row.display}</button> : <span className="bar-value">{row.display}</span>}
+      {row.fact ? <button className="bar-value" onClick={() => reveal(row.fact!)}>{row.display}</button> : <span className="bar-value">{row.display}</span>}
     </li>
   ))}</ul>
 }
 
-function Charts({ project }: { project: Project }) {
+function marketFacts(project: Project) {
   const facts = project.companies.flatMap(company => company.facts.map(fact => ({ fact, company: company.name })))
-  const priced = facts.filter(({ fact }) => fact.kind === 'price' && fact.details?.amount != null && fact.details.currency)
+  return {
+    facts,
+    prices: facts.filter(({ fact }) => fact.kind === 'price' && fact.details?.amount != null && fact.details.currency),
+    ratings: facts.filter(({ fact }) => fact.kind === 'rating' && fact.details?.score != null && fact.details.signal !== 'theme'),
+  }
+}
+
+function Charts({ project }: { project: Project }) {
+  const { prices: priced, ratings } = marketFacts(project)
   const currencies = new Map<string, number>()
   for (const { fact } of priced) currencies.set(fact.details!.currency!, (currencies.get(fact.details!.currency!) ?? 0) + 1)
   const currency = [...currencies].sort((a, b) => b[1] - a[1])[0]?.[0]
@@ -78,7 +129,6 @@ function Charts({ project }: { project: Project }) {
     .sort((a, b) => b.fact.details!.amount! - a.fact.details!.amount!).slice(0, 10)
   const money = (fact: Fact) => new Intl.NumberFormat(undefined, { style: 'currency', currency: fact.details!.currency!, maximumFractionDigits: 2 })
     .format(fact.details!.amount!)
-  const ratings = facts.filter(({ fact }) => fact.kind === 'rating' && fact.details?.score != null && fact.details.signal !== 'theme')
   const kinds = ['offering', 'price', 'rating', 'location'] as const
 
   return (
@@ -120,10 +170,138 @@ function Charts({ project }: { project: Project }) {
   )
 }
 
+type SourceRow = { source: Source; companies: Set<string>; facts: number[]; roles: Set<string> }
+
+function collectSources(project: Project) {
+  const rows = new Map<string, SourceRow>()
+  const add = (source: Source, company: string, role: string, fact?: number) => {
+    const row = rows.get(source.url) ?? { source, companies: new Set(), facts: [], roles: new Set() }
+    row.companies.add(company)
+    row.roles.add(role)
+    if (fact) row.facts.push(fact)
+    if (!row.source.title && source.title) row.source = source
+    rows.set(source.url, row)
+  }
+  for (const company of project.companies) {
+    add(company.discovery, company.name, 'Discovery')
+    for (const fact of company.facts) add(fact.source, company.name, 'Finding', fact.id)
+    if (company.pin) add(company.pin.source, company.name, 'Coordinates')
+  }
+  return [...rows.values()].sort((a, b) => b.facts.length - a.facts.length || host(a.source.url).localeCompare(host(b.source.url)))
+}
+
+function Sources({ rows, numbers }: { rows: SourceRow[]; numbers: Map<number, number> }) {
+  if (!rows.length) return <p className="chart-empty">No sources were saved for this run.</p>
+  return (
+    <ul className="sources">
+      {rows.map(row => {
+        const domain = host(row.source.url)
+        return (
+          <li key={row.source.url}>
+            <Logo domain={domain} name={domain} />
+            <div className="source-main">
+              <a href={row.source.url} target="_blank" rel="noopener noreferrer">
+                {row.source.title || domain}<ArrowUpRight size={13} aria-hidden="true" />
+              </a>
+              <span className="source-host">{domain}</span>
+              <span className="source-meta">
+                {METHODS[row.source.method]} · {[...row.roles].join(', ')} · {[...row.companies].join(', ')}
+                {row.source.retrieved_at && <> · retrieved {displayDate(row.source.retrieved_at)}</>}
+              </span>
+            </div>
+            <Chips ids={row.facts} numbers={numbers} />
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+function Panel({ id, icon, title, meta, open, onToggle, children }: {
+  id: PanelId; icon: ReactNode; title: string; meta: string; open: boolean; onToggle: () => void; children: ReactNode
+}) {
+  const [mounted, setMounted] = useState(open)
+  useEffect(() => { if (open) setMounted(true) }, [open])
+  return (
+    <section id={'panel-' + id} className={'panel' + (open ? ' is-open' : '')}>
+      <h2>
+        <button className="panel-head" aria-expanded={open} aria-controls={'panel-' + id + '-body'} onClick={onToggle}>
+          <span className="panel-icon" aria-hidden="true">{icon}</span>
+          <span className="panel-title">{title}<small>{meta}</small></span>
+          <ChevronDown size={20} className="panel-chevron" aria-hidden="true" />
+        </button>
+      </h2>
+      <div id={'panel-' + id + '-body'} className="panel-body" inert={!open}>
+        <div className="panel-inner">{mounted && <div className="panel-content">{children}</div>}</div>
+      </div>
+    </section>
+  )
+}
+
+function PlanCard({ project, data, onOpen }: { project: Project; data: Orchestration | null; onOpen: () => void }) {
+  const sections = data?.plan?.sections
+  const actions = sections ? TIMELINE.reduce((total, [key]) => total + sections[key].length, 0) : 0
+  return (
+    <article className="feature feature-plan">
+      <div className="feature-visual" aria-hidden="true">
+        <ol className="mini-timeline">{TIMELINE.map(([key, label]) => (
+          <li key={key}><span />{label}<b>{sections ? sections[key].length : '·'}</b></li>
+        ))}</ol>
+      </div>
+      <div className="feature-body">
+        <span className="feature-icon"><FileText size={18} aria-hidden="true" /></span>
+        <h2>Launch plan</h2>
+        <p>{project.plan
+          ? `Revision ${project.plan.revision}: ${actions || 'the'} actions from before launch to day 90, with budget, experiments and KPIs.`
+          : project.status === 'running' ? 'The Planner writes it once the analysis is done.' : 'No launch plan was saved for this run.'}</p>
+        <div className="feature-actions">
+          <button className="secondary" onClick={onOpen} disabled={!project.plan}>Read the plan<ArrowRight size={16} aria-hidden="true" /></button>
+          {project.plan && <a className="ghost-link" href={'/api/projects/' + encodeURIComponent(project.id) + '/plan.md'}>
+            <Download size={15} aria-hidden="true" />Download (.md)</a>}
+        </div>
+      </div>
+    </article>
+  )
+}
+
+function MvpCard({ state, onOpen }: { state: PrototypeState; onOpen: () => void }) {
+  const { preview, building, failure, canBuild, reportReady, generate, subtitle } = state
+  const site = preview?.status === 'ready' ? preview.site : null
+  return (
+    <article className={'feature feature-mvp' + (building ? ' is-building' : '')}>
+      <div className="feature-visual" aria-hidden="true">
+        <div className={'mini-browser' + (site ? ' theme-' + site.theme : '')}>
+          <div className="mini-bar"><i /><i /><i /><span>{site ? site.name : 'your-mvp.site'}</span></div>
+          {site ? <div className="mini-page"><strong>{site.headline}</strong><em>{site.action_label}</em></div>
+            : <div className="mini-page mini-skeleton"><span /><span /><span /><em /></div>}
+        </div>
+      </div>
+      <div className="feature-body">
+        <span className="feature-icon"><PanelsTopLeft size={18} aria-hidden="true" /></span>
+        <h2>MVP website</h2>
+        <p role="status">{site ? `${site.name} is ready: a landing page built from this research to test demand.`
+          : building ? 'Codex is writing your landing page from the findings and launch plan…'
+          : failure ? failure
+          : reportReady && canBuild ? 'Turn this research into a landing page with an offer and a signup, ready to test demand.'
+          : subtitle}</p>
+        <div className="feature-actions">
+          {site ? <button className="primary" onClick={onOpen}>Open the website<ArrowRight size={17} aria-hidden="true" /></button>
+            : <button className="primary" disabled={building || !reportReady || !canBuild} onClick={() => { generate(); onOpen() }}>
+              {building ? <><LoaderCircle size={17} className="spin" aria-hidden="true" />Building…</> : <>Generate MVP website<ArrowRight size={17} aria-hidden="true" /></>}
+            </button>}
+        </div>
+      </div>
+    </article>
+  )
+}
+
 export function ProjectPage({ project, config }: { project: Project; config: Config }) {
   const [data, setData] = useState<Orchestration | null>(null)
   const [error, setError] = useState('')
+  const [open, setOpen] = useState<Set<PanelId>>(() => new Set(['summary']))
   const numbers = useMemo(() => factNumbers(project), [project])
+  const sources = useMemo(() => collectSources(project), [project])
+  const prototype = usePrototype(project, config)
   const running = project.status === 'running'
 
   useEffect(() => {
@@ -134,126 +312,145 @@ export function ProjectPage({ project, config }: { project: Project; config: Con
     return () => controller.abort()
   }, [project.id, project.status, project.plan?.revision])
 
+  function toggle(id: PanelId) {
+    setOpen(current => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  function show(id: PanelId, then?: () => void) {
+    setOpen(current => new Set(current).add(id))
+    setTimeout(() => {
+      if (then) then()
+      else document.getElementById('panel-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 80)
+  }
+
+  const reveal = (fact: number) => show('competitors', () => openFact(fact))
   const plan = data?.plan?.sections
   const loading = !data && !error
   const strategy = data?.strategy
   const analysis = data?.analysis
   const gap = strategy?.gap ?? project.analysis?.gap ?? null
-  const stats = [
-    ['competitors', project.companies.length], ['findings', factCount(project)], ['sources', sourceCount(project)],
-    ['plan revision', project.plan?.revision ?? '—'],
-  ] as const
+  const market = marketFacts(project)
+  const site = prototype.preview?.status === 'ready' ? prototype.preview.site : null
+  const pinned = project.companies.filter(company => company.pin).length
 
   return (
-    <article className="project" aria-labelledby="project-title">
-      <a className="back-link" href="#/library"><ArrowLeft size={15} aria-hidden="true" />Research library</a>
-      <header className="project-head">
-        <p className="report-meta"><MapPin size={14} aria-hidden="true" />{project.location}
-          <StatusPill status={project.status} />{project.mode === 'demo' && <DemoBadge />}
-          <time dateTime={project.created_at}>{displayDate(project.created_at)}</time></p>
-        <h1 id="project-title">{project.idea}</h1>
-        {project.mode === 'demo' && <p className="report-note">Demonstration data only. Competitors, prices and reviews may be fictional fixtures; this is not live market research.</p>}
-        <div className="project-actions">
-          <button className="primary" onClick={() => scrollTo('mvp')}>Generate MVP website<ArrowRight size={17} aria-hidden="true" /></button>
-          {project.plan && <a className="secondary" href={'/api/projects/' + encodeURIComponent(project.id) + '/plan.md'}>
-            <Download size={15} aria-hidden="true" />Download launch plan</a>}
+    <RevealFact.Provider value={reveal}>
+      <Marquee project={project} />
+      <article className="project" aria-labelledby="project-title">
+        <a className="back-link" href="#/library"><ArrowLeft size={15} aria-hidden="true" />Research library</a>
+        <header className="project-head">
+          <p className="report-meta"><MapPin size={14} aria-hidden="true" />{project.location}
+            <StatusPill status={project.status} />{project.mode === 'demo' && <DemoBadge />}
+            <time dateTime={project.created_at}>{displayDate(project.created_at)}</time></p>
+          <h1 id="project-title">{reportTitle(project)}</h1>
+          <p className="project-request">Your request: “{project.idea}” in {project.location}</p>
+          {project.mode === 'demo' && <p className="report-note">Demonstration data only. Competitors, prices and reviews may be fictional fixtures; this is not live market research.</p>}
+          {running && <p className="project-running">Agents are still working. This page fills in as findings are saved.
+            <a className="ghost-link" href={'#/projects/' + project.id}>Watch on the dashboard<ArrowRight size={14} aria-hidden="true" /></a></p>}
+          {!running && project.message && project.status !== 'complete' && <p className="project-running">{project.message}</p>}
+        </header>
+
+        <div className="features">
+          <PlanCard project={project} data={data} onOpen={() => show('plan')} />
+          <MvpCard state={prototype} onOpen={() => show('mvp')} />
         </div>
-        {running && <p className="project-running">Agents are still working. This page fills in as findings are saved.
-          <a className="ghost-link" href={'#/projects/' + project.id}>Watch on the dashboard<ArrowRight size={14} aria-hidden="true" /></a></p>}
-        {!running && project.message && project.status !== 'complete' && <p className="project-running">{project.message}</p>}
-      </header>
 
-      <nav className="project-nav" aria-label="Project sections">
-        {SECTIONS.map(section => <button key={section.id} onClick={() => scrollTo(section.id)}>{section.label}</button>)}
-      </nav>
+        <div className="panels">
+          <Panel id="summary" icon={<Layers size={18} />} title="Summary" open={open.has('summary')} onToggle={() => toggle('summary')}
+            meta={gap ? 'Executive summary, market gap and strategy' : 'Executive summary and strategy'}>
+            {error && <p className="chart-empty" role="alert">{error}</p>}
+            <div className="summary">
+              <div className="summary-main">
+                {plan?.executive_summary.length ? <Claims items={plan.executive_summary} numbers={numbers} />
+                  : <p className="chart-empty">{loading ? 'Loading the summary…' : running ? 'The summary appears when the Planner finishes.' : 'No launch plan was saved for this run.'}</p>}
+              </div>
+              <div className="summary-side">
+                {gap && <Block title="Market gap"><p className="lead">{gap.text}</p><Chips ids={gap.fact_ids} numbers={numbers} /></Block>}
+                {strategy?.positioning && <Block title="Positioning"><p className="lead">{strategy.positioning.text}</p><Chips ids={strategy.positioning.fact_ids} numbers={numbers} /></Block>}
+                {!strategy && project.analysis?.recommendations.length ? <Block title="What to test first">
+                  <Points items={project.analysis.recommendations} numbers={numbers} /></Block> : null}
+              </div>
+            </div>
+            {strategy && (strategy.how_to_compete.length > 0 || strategy.options.length > 0) && <div className="blocks">
+              {strategy.how_to_compete.length > 0 && <Block title="How to compete"><Points items={strategy.how_to_compete} numbers={numbers} /></Block>}
+              {strategy.options.length > 0 && <Block title="Options">
+                <ul className="claims">{strategy.options.map(option => <li key={option.name}>
+                  <p><strong>{option.name}.</strong> {option.rationale}</p>
+                  <div className="claim-meta"><small>{option.conditions}</small><Chips ids={option.fact_ids} numbers={numbers} /></div>
+                </li>)}</ul>
+              </Block>}
+              {strategy.counterevidence.length > 0 && <Block title="Evidence against"><Points items={strategy.counterevidence} numbers={numbers} /></Block>}
+              {strategy.assumptions.length > 0 && <Block title="Assumptions to check"><ul className="plain">{strategy.assumptions.map(item => <li key={item}>{item}</li>)}</ul></Block>}
+            </div>}
+            <p className="analysis-note">Strategy and plan are hypotheses drawn from the saved findings, not observed market facts.</p>
+          </Panel>
 
-      <dl className="project-stats">
-        {stats.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-      </dl>
+          <Panel id="market" icon={<BarChart3 size={18} />} title="Market data" open={open.has('market')} onToggle={() => toggle('market')}
+            meta={`${market.prices.length} prices · ${market.ratings.length} ratings · ${project.companies.length} competitors compared`}>
+            <Charts project={project} />
+            {analysis && <div className="blocks">
+              {analysis.comparisons.length > 0 && <Block title="Comparisons"><Points items={analysis.comparisons} numbers={numbers} /></Block>}
+              {analysis.segments.length > 0 && <Block title="Customer segments"><Points items={analysis.segments} numbers={numbers} /></Block>}
+              {analysis.demand_signals.length > 0 && <Block title="Demand signals"><Points items={analysis.demand_signals} numbers={numbers} /></Block>}
+              {analysis.conflicts.length > 0 && <Block title="Conflicting evidence"><Points items={analysis.conflicts} numbers={numbers} /></Block>}
+              {analysis.missing_data.length > 0 && <Block title="Still unknown"><ul className="plain">{analysis.missing_data.map(item => <li key={item}>{item}</li>)}</ul></Block>}
+            </div>}
+          </Panel>
 
-      <section id="summary" className="project-section" aria-labelledby="summary-title">
-        <h2 id="summary-title">Summary</h2>
-        {error && <p className="chart-empty" role="alert">{error}</p>}
-        <div className="summary">
-          <div className="summary-main">
-            {plan?.executive_summary.length ? <Claims items={plan.executive_summary} numbers={numbers} />
-              : <p className="chart-empty">{loading ? 'Loading the summary…' : running ? 'The summary appears when the Planner finishes.' : 'No launch plan was saved for this run.'}</p>}
-          </div>
-          <div className="summary-side">
-            {gap && <Block title="Market gap"><p className="lead">{gap.text}</p><Chips ids={gap.fact_ids} numbers={numbers} /></Block>}
-            {strategy?.positioning && <Block title="Positioning"><p className="lead">{strategy.positioning.text}</p><Chips ids={strategy.positioning.fact_ids} numbers={numbers} /></Block>}
-            {!strategy && project.analysis?.recommendations.length ? <Block title="What to test first">
-              <Points items={project.analysis.recommendations} numbers={numbers} /></Block> : null}
-          </div>
+          <Panel id="plan" icon={<Route size={18} />} title="Launch plan" open={open.has('plan')} onToggle={() => toggle('plan')}
+            meta={data?.plan ? `Revision ${data.plan.revision} · ${displayDate(data.plan.created_at)} · before launch to 90 days` : 'Not written yet'}>
+            {!plan ? <p className="chart-empty">{loading ? 'Loading the launch plan…' : running ? 'The Planner writes the launch plan after the analysis.' : 'No launch plan was saved for this run.'}</p> : <>
+              <div className="timeline">{TIMELINE.map(([key, title]) => (
+                <div key={key} className="timeline-step"><h3>{title}</h3>
+                  {plan[key].length ? <Claims items={plan[key]} numbers={numbers} /> : <p className="chart-empty">Nothing planned.</p>}</div>
+              ))}</div>
+              <div className="blocks">
+                {PLAN_SECTIONS.filter(([key]) => plan[key].length).map(([key, title]) => (
+                  <Block key={key} title={title}><Claims items={plan[key]} numbers={numbers} /></Block>
+                ))}
+              </div>
+              {plan.budget.length > 0 && <Block title="Startup budget categories" wide>
+                <table className="budget"><thead><tr><th>Category</th><th>What drives it</th><th>Scenario (assumption)</th></tr></thead>
+                  <tbody>{plan.budget.map(line => <tr key={line.category}><td>{line.category}</td><td>{line.driver}</td><td>{line.scenario ?? 'Unknown'}</td></tr>)}</tbody>
+                </table>
+              </Block>}
+              {plan.experiments.length > 0 && <Block title="Validation experiments" wide>
+                <ul className="experiments">{plan.experiments.map(item => <li key={item.name}>
+                  <strong>{item.name}</strong>
+                  <p><span>Hypothesis</span>{item.hypothesis}</p>
+                  <p><span>Method</span>{item.method}</p>
+                  <p><span>Success looks like</span>{item.success_metric}</p>
+                  <Chips ids={item.fact_ids} numbers={numbers} />
+                </li>)}</ul>
+              </Block>}
+              {plan.open_questions.length > 0 && <Block title="Open questions" wide><ul className="plain">{plan.open_questions.map(item => <li key={item}>{item}</li>)}</ul></Block>}
+            </>}
+          </Panel>
+
+          <Panel id="competitors" icon={<Users size={18} />} title="Competitors" open={open.has('competitors')} onToggle={() => toggle('competitors')}
+            meta={`${project.companies.length} competitors · ${factCount(project)} findings · ${pinned} on the map`}>
+            {project.companies.length ? <Findings project={project} config={config} />
+              : <p className="chart-empty">{running ? 'Competitors appear as the Scout finds them.' : 'No competitors were saved for this run.'}</p>}
+          </Panel>
+
+          <Panel id="sources" icon={<Globe2 size={18} />} title="Sources" open={open.has('sources')} onToggle={() => toggle('sources')}
+            meta={`${sources.length} sources across ${new Set(sources.map(row => host(row.source.url))).size} websites`}>
+            <p className="sources-note">Every page the agents used. A search result is not proof that the page was opened or the claim verified; open each one to check it.</p>
+            <Sources rows={sources} numbers={numbers} />
+          </Panel>
+
+          <Panel id="mvp" icon={<PanelsTopLeft size={18} />} title="MVP website" open={open.has('mvp')} onToggle={() => toggle('mvp')}
+            meta={site ? `Ready · ${site.name}` : prototype.building ? 'Building…' : 'Not generated yet'}>
+            <div className="project-mvp"><PrototypePanel project={project} state={prototype} /></div>
+          </Panel>
         </div>
-        {strategy && (strategy.how_to_compete.length > 0 || strategy.options.length > 0) && <div className="blocks">
-          {strategy.how_to_compete.length > 0 && <Block title="How to compete"><Points items={strategy.how_to_compete} numbers={numbers} /></Block>}
-          {strategy.options.length > 0 && <Block title="Options">
-            <ul className="claims">{strategy.options.map(option => <li key={option.name}>
-              <p><strong>{option.name}.</strong> {option.rationale}</p>
-              <div className="claim-meta"><small>{option.conditions}</small><Chips ids={option.fact_ids} numbers={numbers} /></div>
-            </li>)}</ul>
-          </Block>}
-          {strategy.counterevidence.length > 0 && <Block title="Evidence against"><Points items={strategy.counterevidence} numbers={numbers} /></Block>}
-          {strategy.assumptions.length > 0 && <Block title="Assumptions to check"><ul className="plain">{strategy.assumptions.map(item => <li key={item}>{item}</li>)}</ul></Block>}
-        </div>}
-        <p className="analysis-note">Strategy and plan are hypotheses drawn from the saved findings, not observed market facts.</p>
-      </section>
-
-      <section id="charts" className="project-section" aria-labelledby="charts-title">
-        <h2 id="charts-title">Market data</h2>
-        <Charts project={project} />
-        {analysis && <div className="blocks">
-          {analysis.comparisons.length > 0 && <Block title="Comparisons"><Points items={analysis.comparisons} numbers={numbers} /></Block>}
-          {analysis.segments.length > 0 && <Block title="Customer segments"><Points items={analysis.segments} numbers={numbers} /></Block>}
-          {analysis.demand_signals.length > 0 && <Block title="Demand signals"><Points items={analysis.demand_signals} numbers={numbers} /></Block>}
-          {analysis.conflicts.length > 0 && <Block title="Conflicting evidence"><Points items={analysis.conflicts} numbers={numbers} /></Block>}
-          {analysis.missing_data.length > 0 && <Block title="Still unknown"><ul className="plain">{analysis.missing_data.map(item => <li key={item}>{item}</li>)}</ul></Block>}
-        </div>}
-      </section>
-
-      <section id="plan" className="project-section" aria-labelledby="plan-title">
-        <div className="section-head">
-          <h2 id="plan-title">Launch plan</h2>
-          {data?.plan && <p>Revision {data.plan.revision} · {displayDate(data.plan.created_at)}</p>}
-        </div>
-        {!plan ? <p className="chart-empty">{loading ? 'Loading the launch plan…' : running ? 'The Planner writes the launch plan after the analysis.' : 'No launch plan was saved for this run.'}</p> : <>
-          <div className="timeline">{TIMELINE.map(([key, title]) => (
-            <div key={key} className="timeline-step"><h3>{title}</h3>
-              {plan[key].length ? <Claims items={plan[key]} numbers={numbers} /> : <p className="chart-empty">Nothing planned.</p>}</div>
-          ))}</div>
-          <div className="blocks">
-            {PLAN_SECTIONS.filter(([key]) => plan[key].length).map(([key, title]) => (
-              <Block key={key} title={title}><Claims items={plan[key]} numbers={numbers} /></Block>
-            ))}
-          </div>
-          {plan.budget.length > 0 && <Block title="Startup budget categories" wide>
-            <table className="budget"><thead><tr><th>Category</th><th>What drives it</th><th>Scenario (assumption)</th></tr></thead>
-              <tbody>{plan.budget.map(line => <tr key={line.category}><td>{line.category}</td><td>{line.driver}</td><td>{line.scenario ?? 'Unknown'}</td></tr>)}</tbody>
-            </table>
-          </Block>}
-          {plan.experiments.length > 0 && <Block title="Validation experiments" wide>
-            <ul className="experiments">{plan.experiments.map(item => <li key={item.name}>
-              <strong>{item.name}</strong>
-              <p><span>Hypothesis</span>{item.hypothesis}</p>
-              <p><span>Method</span>{item.method}</p>
-              <p><span>Success looks like</span>{item.success_metric}</p>
-              <Chips ids={item.fact_ids} numbers={numbers} />
-            </li>)}</ul>
-          </Block>}
-          {plan.open_questions.length > 0 && <Block title="Open questions" wide><ul className="plain">{plan.open_questions.map(item => <li key={item}>{item}</li>)}</ul></Block>}
-        </>}
-      </section>
-
-      <section id="competitors" className="project-section" aria-label="Competitors and sources">
-        {project.companies.length ? <Findings project={project} config={config} />
-          : <p className="chart-empty">{running ? 'Competitors appear as the Scout finds them.' : 'No competitors were saved for this run.'}</p>}
-      </section>
-
-      <section id="mvp" className="project-section project-mvp" aria-labelledby="mvp-title">
-        <div className="section-head"><h2 id="mvp-title">MVP website</h2><p>A landing page built from this research to test demand.</p></div>
-        <PrototypePanel project={project} config={config} />
-      </section>
-    </article>
+      </article>
+    </RevealFact.Provider>
   )
 }

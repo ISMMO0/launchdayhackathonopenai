@@ -5,7 +5,10 @@ import { api, readableError } from './api'
 import type { Config, Project, Prototype, PrototypeSite } from './api'
 import './prototype.css'
 
-export function PrototypePanel({ project, config }: { project: Project; config: Config }) {
+export type PrototypeState = ReturnType<typeof usePrototype>
+
+/** Shared MVP-website build state: the project page's top card and the MVP panel use the same instance. */
+export function usePrototype(project: Project, config: Config) {
   const [preview, setPreview] = useState(project.prototype)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
@@ -42,7 +45,12 @@ export function PrototypePanel({ project, config }: { project: Project; config: 
   const subtitle = project.status === 'running' ? 'Your site will start building when the report is ready.'
     : !reportReady ? 'A finished report with saved findings is needed to build a site.'
     : 'Live generation requires live mode and a configured Codex API key.'
+  const generate = () => { setRequesting(true); setRetry(count => count + 1) }
+  return { preview, building, failure, subtitle, canBuild, reportReady, generate }
+}
 
+export function PrototypePanel({ project, state }: { project: Project; state: PrototypeState }) {
+  const { preview, building, failure, subtitle, canBuild, reportReady, generate } = state
   return (
     <section className="prototype-pane" aria-label="Website preview">
       <div className="prototype-toolbar">
@@ -62,13 +70,13 @@ export function PrototypePanel({ project, config }: { project: Project; config: 
             <div className="build-status" role="alert">
               <h2>Build unavailable</h2>
               <p>{failure}</p>
-              {canBuild && <button className="primary" onClick={() => { setRequesting(true); setRetry(retry + 1) }}>Try again</button>}
+              {canBuild && <button className="primary" onClick={generate}>Try again</button>}
             </div>
           ) : reportReady && canBuild ? (
             <div className="build-status">
               <h2>Turn this research into an MVP website</h2>
               <p>Codex writes a landing page from the saved findings and launch plan, ready to test demand.</p>
-              <button className="primary" onClick={() => { setRequesting(true); setRetry(retry + 1) }}>
+              <button className="primary" onClick={generate}>
                 Generate MVP website<ArrowRight size={17} aria-hidden="true" />
               </button>
             </div>

@@ -70,6 +70,7 @@ export interface Project extends ProjectSummary {
   outcome?: 'complete' | 'partial' | 'failed' | 'interrupted' | 'needs_input' | 'cancelled'
   clarification?: { field: 'idea' | 'location'; question: string }[] | null
   plan?: { revision: number; trigger: string; created_at: string } | null
+  brief?: { idea: string; location: string | null; business_type?: string; target_customer?: string | null } | null
   events: { id: number; stage: string; message: string; at: string }[]
   prototype: Prototype | null
 }
