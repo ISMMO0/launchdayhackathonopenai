@@ -104,10 +104,13 @@ function createScene() {
   return { count, home, pos, vel, phase, speed, stiffness, size, color, core, nerves, pulses, rings, r }
 }
 
-export function NeuralBrain({ stage, rings }: { stage: Stage; rings: number }) {
+/** `frame` pins the brain's centre (fraction of height) and size (fraction of height) for small embeds. */
+export function NeuralBrain({ stage, rings, frame }: { stage: Stage; rings: number; frame?: { center: number; size: number } }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const stageRef = useRef(stage)
   const ringsRef = useRef(rings)
+  const frameRef = useRef(frame)
+  frameRef.current = frame
   stageRef.current = stage
   ringsRef.current = rings
 
@@ -215,8 +218,9 @@ export function NeuralBrain({ stage, rings }: { stage: Stage; rings: number }) {
       const pitch = 0.16 + pointer.y * 0.16
       const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch)
       const narrow = width < 700
-      const scale = Math.min(width * (narrow ? 0.34 : 0.27), height * 0.35)
-      const centerX = width / 2, centerY = height * (narrow ? 0.64 : 0.56), distance = 3.6
+      const fixed = frameRef.current
+      const scale = fixed ? Math.min(width * (narrow ? 0.18 : 0.3), height * fixed.size) : Math.min(width * (narrow ? 0.34 : 0.27), height * 0.35)
+      const centerX = width / 2, centerY = height * (fixed ? fixed.center : narrow ? 0.64 : 0.56), distance = 3.6
       const grain = Math.min(1.25, Math.max(0.65, scale / 240))
       const { pos, vel, stiffness, size, color, count } = scene
       const out = [0, 0, 0]

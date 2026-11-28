@@ -6,7 +6,7 @@ import { Dashboard } from './Dashboard'
 import { Connectors } from './Connectors'
 import { Library } from './Library'
 import { ProjectPage as ProjectView } from './ProjectPage'
-import { Logo } from './ui'
+import { Logo, PoweredByCodex } from './ui'
 import './styles.css'
 
 type Route = { page: 'dashboard'; id: string | null } | { page: 'library' } | { page: 'project'; id: string } | { page: 'connectors' }
@@ -132,6 +132,7 @@ function App() {
           <span className={'pulse' + (running ? ' is-live' : '')} aria-hidden="true" />
           {running ? 'Agents working' : 'Agents on standby'}
           {config && <span className="mode-badge">{config.mode === 'demo' ? 'Demo data' : 'Live research'}</span>}
+          <PoweredByCodex />
         </div>
       </header>
       {errors.length > 0 && (

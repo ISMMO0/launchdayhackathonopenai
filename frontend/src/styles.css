@@ -470,22 +470,42 @@ button.bar-value:hover { color: var(--saffron); }
   .chart { padding: 20px; }
 }
 
-/* Project page: competitor marquee */
-.marquee {
-  position: relative; overflow: hidden; padding: 18px 0; border-bottom: 1px solid var(--line);
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+/* Project page: competitor constellation */
+.constellation-hero {
+  position: relative; isolation: isolate; height: 400px; margin-top: 24px; overflow: hidden; border-radius: var(--radius);
+  border: 1px solid var(--line); background: radial-gradient(ellipse at 50% 50%, rgba(128, 82, 255, 0.1), transparent 65%), #050507;
 }
-.marquee-track { display: flex; gap: 14px; width: max-content; margin: 0; padding: 0; list-style: none; animation: marquee 38s linear infinite; }
-.marquee:hover .marquee-track { animation-play-state: paused; }
-@keyframes marquee { to { transform: translateX(calc(-50% - 7px)); } }
-.marquee a {
-  display: flex; align-items: center; gap: 12px; padding: 10px 18px 10px 10px; border-radius: 999px;
-  border: 1px solid var(--line); background: rgba(255, 255, 255, 0.025); transition: border-color 0.25s, background 0.25s;
+.constellation-hero .brain-canvas { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; }
+.constellation-lines {
+  position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none;
+  -webkit-mask-image: radial-gradient(ellipse 22% 26% at 50% 50%, transparent 55%, #000 100%);
+  mask-image: radial-gradient(ellipse 22% 26% at 50% 50%, transparent 55%, #000 100%);
 }
-.marquee a:hover { border-color: rgba(255, 184, 41, 0.45); background: rgba(255, 184, 41, 0.05); }
-.marquee strong { display: block; font-size: 14px; font-weight: 600; white-space: nowrap; }
-.marquee small { display: block; color: var(--ash); font-size: 12px; }
+.constellation-lines line {
+  stroke: rgba(255, 255, 255, 0.22); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-dasharray: 3 5;
+  animation: nerve 2.4s linear infinite;
+}
+@keyframes nerve { to { stroke-dashoffset: -16; } }
+.constellation-hero ul { position: absolute; inset: 0; z-index: 2; margin: 0; padding: 0; list-style: none; }
+.constellation-hero li { position: absolute; transform: translate(-50%, -50%); animation: node-in 0.8s var(--ease-out) both; }
+@keyframes node-in { from { opacity: 0; transform: translate(-50%, -50%) scale(0.6); } }
+.constellation-hero a { display: grid; justify-items: center; gap: 8px; text-align: center; }
+.constellation-hero .logo-mark {
+  width: 50px; height: 50px; border-radius: 50%; padding: 10px; font-size: 18px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5), 0 0 0 6px rgba(0, 0, 0, 0.6), 0 10px 30px -8px rgba(128, 82, 255, 0.7);
+  transition: transform 0.35s var(--ease-out), box-shadow 0.35s;
+}
+.constellation-hero a:hover .logo-mark { transform: scale(1.1); box-shadow: 0 0 0 1.5px var(--saffron), 0 0 0 6px rgba(0, 0, 0, 0.6), 0 10px 30px -6px rgba(255, 184, 41, 0.6); }
+.constellation-hero span:not(.logo-mark) {
+  max-width: 160px; color: var(--silver); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-shadow: 0 1px 8px #000; transition: color 0.2s;
+}
+.constellation-hero a:hover span:not(.logo-mark) { color: var(--ink); }
+@media (max-width: 620px) {
+  .constellation-hero { height: 320px; }
+  .constellation-hero .logo-mark { width: 40px; height: 40px; padding: 8px; }
+  .constellation-hero span:not(.logo-mark) { max-width: 90px; font-size: 11px; }
+}
 .logo-mark {
   display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 10px; padding: 5px;
   background: #fff; object-fit: contain; color: #000; font-size: 14px; font-weight: 700;
@@ -597,3 +617,43 @@ span.logo-mark { background: linear-gradient(135deg, var(--iris), #15846e); colo
   .sources li > .chips { grid-column: 2; }
   .mini-timeline li { font-size: 10px; }
 }
+
+/* Codex */
+.codex-mark { flex-shrink: 0; color: var(--ink); --codex-ink: #000; }
+.powered-codex {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 30px; padding: 0 12px 0 10px; border-radius: 999px;
+  border: 1px solid var(--line-strong); color: var(--silver); font-size: 12px; transition: border-color 0.2s, color 0.2s;
+}
+.powered-codex strong { color: var(--ink); font-weight: 600; font-size: 13px; }
+.powered-codex:hover { border-color: rgba(255, 255, 255, 0.4); color: var(--ink); }
+.codex-chip {
+  display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; min-height: 30px; padding: 0 12px 0 7px;
+  border-radius: 999px; border: 1px solid rgba(128, 82, 255, 0.45); background: rgba(128, 82, 255, 0.12); color: var(--ink); font-size: 12px; font-weight: 600;
+}
+.build-icon .codex-mark { color: var(--ink); }
+.codex-session {
+  width: min(100%, 560px); display: grid; gap: 18px; padding: 24px; border-radius: 20px; text-align: left;
+  border: 1px solid rgba(128, 82, 255, 0.45); background: rgba(8, 8, 12, 0.9);
+  box-shadow: 0 30px 80px -30px rgba(128, 82, 255, 0.6); animation: arrive 0.6s var(--ease-out) both;
+}
+.codex-head { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px; }
+.codex-head strong { display: block; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
+.codex-head span { display: block; color: var(--ash); font-size: 12px; }
+.codex-head .spin { color: #b49bff; }
+.codex-label { display: block; margin-bottom: 8px; color: var(--ash); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
+.codex-inputs, .codex-sections { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.codex-inputs li {
+  max-width: 100%; padding: 5px 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.05); color: var(--silver);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.codex-sections li {
+  position: relative; overflow: hidden; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line-strong);
+  color: var(--ink); font-size: 12px;
+}
+.codex-sections li::after {
+  content: ''; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(128, 82, 255, 0.45), transparent); animation: sweep 1.8s ease-in-out infinite;
+}
+@keyframes sweep { to { transform: translateX(100%); } }
+.codex-rule { color: var(--ash); font-size: 12px; }
+.project-mvp .prototype-placeholder:has(.codex-session) { background: radial-gradient(ellipse at 50% 50%, rgba(128, 82, 255, 0.22), transparent 65%); }

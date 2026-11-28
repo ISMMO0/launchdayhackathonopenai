@@ -9,7 +9,8 @@ import type { Claim, Config, Fact, Orchestration, Point, Project, Source } from 
 import { PrototypePanel, usePrototype } from './PrototypePanel'
 import type { PrototypeState } from './PrototypePanel'
 import { Findings, factNumbers, openFact } from './Report'
-import { DemoBadge, StatusPill, factCount, host } from './ui'
+import { NeuralBrain } from './NeuralBrain'
+import { CodexMark, DemoBadge, StatusPill, factCount, host } from './ui'
 
 type PanelId = 'summary' | 'market' | 'plan' | 'competitors' | 'sources' | 'mvp'
 
@@ -50,18 +51,32 @@ export function reportTitle(project: Project) {
   return `Launching ${body}${location && !idea.toLowerCase().includes(location.toLowerCase()) ? ' in ' + location : ''}`
 }
 
-function Marquee({ project }: { project: Project }) {
-  if (!project.companies.length) return null
-  const base = project.companies
-  const loop = Array.from({ length: Math.max(1, Math.ceil(8 / base.length)) }, () => base).flat()
+/** Competitors orbit a small particle brain, the same one that runs the research on the dashboard. */
+function Constellation({ project }: { project: Project }) {
+  const companies = project.companies.slice(0, 8)
+  if (!companies.length) return null
+  // Alternate left and right of the brain; each side curves inward towards its top and bottom.
+  const nodes = companies.map((company, index) => {
+    const side = index % 2 ? 1 : -1
+    const count = side < 0 ? Math.ceil(companies.length / 2) : Math.floor(companies.length / 2)
+    const slot = Math.floor(index / 2)
+    const t = count === 1 ? 0.5 : slot / (count - 1)
+    const y = 50 + (t - 0.5) * (count === 1 ? 0 : count === 2 ? 44 : 64)
+    const bend = Math.abs(t - 0.5) * (count > 1 ? 10 : 0)
+    return { company, x: 50 + side * (34 - bend), y }
+  })
   return (
-    <section className="marquee" aria-label="Competitors found">
-      <ul className="marquee-track">
-        {[...loop, ...loop].map((company, index) => (
-          <li key={index} aria-hidden={index >= loop.length || undefined}>
-            <a href={company.website} target="_blank" rel="noopener noreferrer" tabIndex={index >= loop.length ? -1 : undefined}>
+    <section className="constellation-hero" aria-label="Competitors found">
+      <NeuralBrain stage="idle" rings={companies.length} frame={{ center: 0.5, size: 0.3 }} />
+      <svg className="constellation-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        {nodes.map(({ company, x, y }) => <line key={company.id} x1="50" y1="50" x2={x} y2={y} />)}
+      </svg>
+      <ul>
+        {nodes.map(({ company, x, y }, index) => (
+          <li key={company.id} style={{ left: x + '%', top: y + '%', animationDelay: index * 90 + 'ms' }}>
+            <a href={company.website} target="_blank" rel="noopener noreferrer" title={company.domain}>
               <Logo domain={company.domain} name={company.name} />
-              <span><strong>{company.name}</strong><small>{company.domain}</small></span>
+              <span>{company.name}</span>
             </a>
           </li>
         ))}
@@ -264,7 +279,7 @@ function PlanCard({ project, data, onOpen }: { project: Project; data: Orchestra
   )
 }
 
-function MvpCard({ state, onOpen }: { state: PrototypeState; onOpen: () => void }) {
+function MvpCard({ project, state, onOpen }: { project: Project; state: PrototypeState; onOpen: () => void }) {
   const { preview, building, failure, canBuild, reportReady, generate, subtitle } = state
   const site = preview?.status === 'ready' ? preview.site : null
   return (
@@ -277,12 +292,12 @@ function MvpCard({ state, onOpen }: { state: PrototypeState; onOpen: () => void 
         </div>
       </div>
       <div className="feature-body">
-        <span className="feature-icon"><PanelsTopLeft size={18} aria-hidden="true" /></span>
+        <span className="codex-chip"><CodexMark size={16} />{project.mode === 'live' ? 'Built with Codex' : 'Codex in live mode'}</span>
         <h2>MVP website</h2>
         <p role="status">{site ? `${site.name} is ready: a landing page built from this research to test demand.`
-          : building ? 'Codex is writing your landing page from the findings and launch plan…'
+          : building ? (project.mode === 'live' ? 'Codex is writing your landing page from the sourced findings and market gap…' : 'Building the demo landing page…')
           : failure ? failure
-          : reportReady && canBuild ? 'Turn this research into a landing page with an offer and a signup, ready to test demand.'
+          : reportReady && canBuild ? 'Codex turns this research into a landing page with an offer, FAQ and signup, ready to test demand.'
           : subtitle}</p>
         <div className="feature-actions">
           {site ? <button className="primary" onClick={onOpen}>Open the website<ArrowRight size={17} aria-hidden="true" /></button>
@@ -341,9 +356,9 @@ export function ProjectPage({ project, config }: { project: Project; config: Con
 
   return (
     <RevealFact.Provider value={reveal}>
-      <Marquee project={project} />
       <article className="project" aria-labelledby="project-title">
         <a className="back-link" href="#/library"><ArrowLeft size={15} aria-hidden="true" />Research library</a>
+        <Constellation project={project} />
         <header className="project-head">
           <p className="report-meta"><MapPin size={14} aria-hidden="true" />{project.location}
             <StatusPill status={project.status} />{project.mode === 'demo' && <DemoBadge />}
@@ -358,7 +373,7 @@ export function ProjectPage({ project, config }: { project: Project; config: Con
 
         <div className="features">
           <PlanCard project={project} data={data} onOpen={() => show('plan')} />
-          <MvpCard state={prototype} onOpen={() => show('mvp')} />
+          <MvpCard project={project} state={prototype} onOpen={() => show('mvp')} />
         </div>
 
         <div className="panels">

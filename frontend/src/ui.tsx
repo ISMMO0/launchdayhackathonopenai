@@ -58,3 +58,21 @@ export function host(url: string) {
     return url
   }
 }
+
+/** Placeholder Codex mark (a prompt glyph). Swap in the official asset if the team has one. */
+export function CodexMark({ size = 16 }: { size?: number }) {
+  return (
+    <svg className="codex-mark" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="1.5" y="1.5" width="21" height="21" rx="6.5" fill="currentColor" />
+      <path d="m7.5 9 3 3-3 3M12.5 15.5h4" fill="none" stroke="var(--codex-ink, #000)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+export function PoweredByCodex() {
+  return (
+    <a className="powered-codex" href="https://openai.com/codex/" target="_blank" rel="noopener noreferrer">
+      <span>Powered by</span><CodexMark size={18} /><strong>Codex</strong>
+    </a>
+  )
+}
