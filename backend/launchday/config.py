@@ -14,6 +14,8 @@ FRONTEND_DIST = BACKEND.parent / "frontend" / "dist"
 STAGE_BUDGETS = {
     "qualifier": (1200, 25), "scout": (3000, 40), "researcher": (4000, 45), "watcher": (4000, 45),
     "upgrader": (4000, 45), "analyst": (5000, 60), "strategist": (5000, 60), "planner": (12000, 120),
+    # Project chat: one answer from saved data, then at most one web-search fallback.
+    "chat": (900, 30), "chat_web": (1500, 45),
 }
 
 
@@ -37,6 +39,8 @@ class Settings(BaseSettings):
     openai_qualifier_model: str = "gpt-5.4-mini"
     openai_strategist_model: str = "gpt-5.4-mini"
     openai_planner_model: str = "gpt-5.4-mini"
+    openai_chat_model: str = "gpt-5.4-mini"
+    chat_cache_ttl_seconds: int = Field(86400, ge=0, le=7 * 86400)
     # LangGraph checkpoints. Empty: a SQLite file beside the research database. A postgresql:// URL
     # (for example an Aiven service URI with sslmode=require) selects the PostgreSQL checkpointer.
     checkpoint_database_url: SecretStr = SecretStr("")

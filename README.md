@@ -13,11 +13,12 @@ A small market research app: describe a business idea and location, research com
 - Local read-only MCP tools: `list_projects` and `get_project`.
 - Clearly labeled, key-free coffee/SaaS fixtures and New York museum examples.
 - Persisted launch-plan Markdown revisions and downloadable plans.
+- A project chat at the bottom of each project page: it answers from that project's saved findings, plan and saved web notes with source links, runs one bounded web search only when they cannot answer, and can add a sourced answer to the plan as a new revision.
 - Dark research workspace, project library, and a landing-page prototype preview.
 - Watcher/Upgrader refresh jobs; optional scheduled monitoring is off by default.
 - Backend/MCP tests and a production frontend build.
 
-**Current limit:** live OpenAI research has not yet been verified end to end with a real API key. Demo results are fixtures, not fresh research. Payments and multi-user accounts are not implemented. Live prototype generation and PostgreSQL checkpoints remain unverified. Business data currently stays in SQLite.
+**Current limit:** live OpenAI research and the live chat calls have not yet been verified end to end with a real API key (the chat is tested with mocked responses and the offline demo). Demo results are fixtures, not fresh research. Payments and multi-user accounts are not implemented. Live prototype generation and PostgreSQL checkpoints remain unverified. Business data currently stays in SQLite.
 
 ## Run the demo
 

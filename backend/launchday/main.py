@@ -10,8 +10,10 @@ from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from typing_extensions import Annotated
 
+from .chat import DemoChat, LiveChat, add_to_plan, respond
 from .codex_builder import CodexBuilder
 from .prototype import demo_prototype
 from .config import FRONTEND_DIST, STAGE_BUDGETS, Settings
@@ -21,7 +23,7 @@ from .live import LiveResearch
 from .models import BusinessType, Idea, Location, ProjectInput, Short
 from .pipeline import run_project
 from .refresh import run_job, scheduler
-from .store import JobInProgress, RunInProgress, Store, now
+from .store import JobInProgress, PlanNoteError, RunInProgress, Store, now
 
 logger = logging.getLogger(__name__)
 
@@ -51,18 +53,26 @@ class MonitorRequest(BaseModel):
     upgrade: bool | None = None
 
 
+class ChatRequest(BaseModel):
+    """`request_id` is chosen by the browser once per submission; resending it replays the saved result."""
+    model_config = ConfigDict(extra="forbid")
+    request_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{8,64}$")]
+    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
 def now_plus(seconds: int):
     from datetime import timedelta
     return now() + timedelta(seconds=seconds)
 
 
-def create_app(settings: Settings | None = None, research=None) -> FastAPI:
+def create_app(settings: Settings | None = None, research=None, chat=None) -> FastAPI:
     """`research` injects a provider (tests); otherwise the mode decides between demo and live."""
     settings = settings or Settings()
     store = Store(settings.research_db)
     tasks: set[asyncio.Task] = set()
     running: dict[str, asyncio.Task] = {}      # run or job id -> task
     cancelled: set[str] = set()
+    chatting: set[str] = set()                 # projects with a chat request in flight
 
     def spawn(key: str, coroutine) -> asyncio.Task:
         task = asyncio.create_task(coroutine)
@@ -86,6 +96,7 @@ def create_app(settings: Settings | None = None, research=None) -> FastAPI:
         store.mark_interrupted()
         app.state.research = research
         app.state.codex_builder = None
+        app.state.chat = chat or (DemoChat() if settings.research_mode == "demo" else None)
         client = None
         codex_client = None
         if research is not None:
@@ -97,6 +108,7 @@ def create_app(settings: Settings | None = None, research=None) -> FastAPI:
             client = AsyncOpenAI(api_key=settings.openai_api_key.get_secret_value().strip(), max_retries=0,
                                  timeout=max(seconds for _, seconds in STAGE_BUDGETS.values()))
             app.state.research = LiveResearch(settings, client, Geocoder(settings, store))
+            app.state.chat = chat or LiveChat(settings, client)
         if settings.codex_configured:
             codex_client = httpx.AsyncClient(
                 base_url="https://api.openai.com/v1",
@@ -243,7 +255,8 @@ def create_app(settings: Settings | None = None, research=None) -> FastAPI:
             "analysis": structure.get("analysis") or (store.stage(project["run_id"], "analysis") or {}).get("output"),
             "strategy": structure.get("strategy") or (store.stage(project["run_id"], "strategy") or {}).get("output"),
             "plan": {"revision": plan["revision"], "trigger": plan["trigger"], "created_at": plan["created_at"],
-                     "review": structure.get("review"), "sections": structure["plan"]} if plan else None,
+                     "review": structure.get("review"), "sections": structure["plan"],
+                     "research_notes": structure.get("research_notes", [])} if plan else None,
             "monitor": monitor_view(project["id"]), "jobs": store.list_jobs(project["id"])[:10],
         }
 
@@ -261,7 +274,7 @@ def create_app(settings: Settings | None = None, research=None) -> FastAPI:
         plan = plan_or_404(project_id, revision)
         return {key: plan[key] for key in ("project_id", "revision", "trigger", "source_id", "change_summary",
                                            "created_at", "provenance", "markdown")} | {
-            "review": plan["structure"].get("review")}
+            "review": plan["structure"].get("review"), "research_notes": plan["structure"].get("research_notes", [])}
 
     @app.get("/api/projects/{project_id}/plan.md")
     def download_plan(project_id: UUID, revision: int | None = Query(None, ge=1)):
@@ -386,6 +399,47 @@ def create_app(settings: Settings | None = None, research=None) -> FastAPI:
         cancelled.discard(job["id"])
         spawn(job["id"], run_job(store, research, settings, job["id"], cancelled))
         return {"id": job["id"]}
+
+    # ---- project research chat ----
+
+    @app.get("/api/projects/{project_id}/chat")
+    def get_chat(project_id: UUID):
+        """Saved chat history of this project (latest 50 messages)."""
+        project = project_or_404(project_id)
+        return {"messages": store.chat_messages(project["id"]), "busy": project["id"] in chatting}
+
+    @app.post("/api/projects/{project_id}/chat")
+    async def post_chat(project_id: UUID, request: ChatRequest):
+        """Ask a question about this project. Saved data first; one bounded web fallback only if needed."""
+        project = project_or_404(project_id)
+        key = project["id"]
+        done = store.chat_request(key, request.request_id)
+        if len(done) == 2:
+            return {"messages": done, "replayed": True}
+        if key in chatting:
+            raise HTTPException(409, "A chat answer is already being prepared for this project. Wait for it to finish.")
+        if project["mode"] != settings.research_mode:
+            raise HTTPException(409, f"This is a {project['mode']} project; the server is in {settings.research_mode} mode.")
+        if project["status"] == "running":
+            raise HTTPException(409, "Research is still running for this project. Ask again when it has finished.")
+        if app.state.chat is None:
+            raise HTTPException(503, NO_PROVIDER)
+        chatting.add(key)
+        try:
+            return {"messages": await respond(store, app.state.chat, settings, project, request.request_id, request.message),
+                    "replayed": False}
+        finally:
+            chatting.discard(key)
+
+    @app.post("/api/projects/{project_id}/chat/{message_id}/plan")
+    def chat_to_plan(project_id: UUID, message_id: int):
+        """Append a plan revision that adds this sourced answer as a supplemental note. Idempotent per answer."""
+        project = project_or_404(project_id)
+        try:
+            revision, already = add_to_plan(store, project["id"], message_id)
+        except PlanNoteError as error:
+            raise HTTPException(404 if error.code == "not_found" else 409, error.detail)
+        return {"revision": revision, "already_added": already}
 
     if (FRONTEND_DIST / "index.html").is_file():
         @app.get("/", include_in_schema=False)

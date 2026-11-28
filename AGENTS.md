@@ -20,8 +20,9 @@ Implemented:
 - Local read-only MCP tools over the same database.
 - LangGraph orchestration with persistent checkpoints, versioned agent skill files, launch-plan revisions with download, clarification, resume and cancel.
 - Watcher and Upgrader jobs (API, CLI, optional scheduler that is off by default and opt-in per project).
+- A project research chat at the bottom of each project page (see "Project research chat" below).
 
-Not implemented: billing/Mollie payments, authentication/multi-user workspaces, voice, embeddings/vector search, a general chatbot, the MVP-building instruction output, UI for the new routes, or production deployment.
+Not implemented: billing/Mollie payments, authentication/multi-user workspaces, voice, embeddings/vector search, a general-purpose chatbot (the chat only answers about one saved project), the MVP-building instruction output, UI for the new routes, or production deployment.
 
 ## Architecture and where to edit
 
@@ -38,6 +39,7 @@ One FastAPI process serves the built React app and JSON API. The browser polls p
 | `backend/launchday/refresh.py`, `cli.py` | Watcher, Upgrader, scheduler tick; manual CLI |
 | `backend/launchday/templates.py` | Rule-based analyst/strategist/planner for the demo provider only |
 | `backend/launchday/live.py` | OpenAI Responses calls, source eligibility, structured findings and analysis |
+| `backend/launchday/chat.py` | Project chat: saved-data answer, bounded web fallback, cache key, plan instruction, offline demo answers |
 | `backend/launchday/demo.py` | Fictional demo fixtures (coffee shop, SaaS, museum); no live AI calls |
 | `backend/launchday/prototype.py`, `codex_builder.py` | Persisted landing-page previews; managed Agents API returns structured copy |
 | `backend/launchday/geocode.py` | Optional exact-address geocoding and cache |
@@ -48,7 +50,8 @@ One FastAPI process serves the built React app and JSON API. The browser polls p
 | `frontend/src/Dashboard.tsx` | Query bar, agent status, live feed, stage pacing over the brain; a finished run links to its project page |
 | `frontend/src/NeuralBrain.tsx` | Canvas particle brain; animation reacts to the run stage only (no data of its own) |
 | `frontend/src/Library.tsx` | Research library of saved projects |
-| `frontend/src/ProjectPage.tsx` | One project: summary, strategy, market-data charts, launch plan, competitors and the MVP website |
+| `frontend/src/ProjectPage.tsx` | One project: summary, strategy, market-data charts, launch plan (with supplemental research notes), competitors, the MVP website and the chat |
+| `frontend/src/ProjectChat.tsx` | Chat section of the project page: history, labels, citations, add-to-plan |
 | `frontend/src/Connectors.tsx` | Connectors page: local MCP setup snippets (no backend calls) |
 | `frontend/src/Report.tsx` | `Findings`: map plus competitor findings and source links, used on the project page |
 | `frontend/src/ui.tsx` | Shared badges, logo and project stage/count helpers |
@@ -57,11 +60,11 @@ One FastAPI process serves the built React app and JSON API. The browser polls p
 | `frontend/src/api.ts`, `styles.css` | API/types and styling |
 | `run-demo` | Install/build frontend, then start the backend explicitly in demo mode |
 
-API routes: `GET /api/config`, `GET /api/projects`, `GET /api/projects/{id}`, `POST /api/projects`, plus the additive orchestration, plan, job and monitor routes listed in docs/ORCHESTRATION.md.
+API routes: `GET /api/config`, `GET /api/projects`, `GET /api/projects/{id}`, `POST /api/projects`, plus the additive orchestration, plan, job and monitor routes listed in docs/ORCHESTRATION.md, and the chat routes below.
 
 ## Data and research rules
 
-- SQLite defaults to `backend/.data/research.sqlite3`; `RESEARCH_DB` overrides it. Tables: projects, runs, companies, project_companies, facts, events, geocodes, plus run_stages, plan_revisions, jobs, fact_changes, monitors, prototypes, schema_migrations. Schema changes go in a new numbered file under `migrations/`; never edit an applied one.
+- SQLite defaults to `backend/.data/research.sqlite3`; `RESEARCH_DB` overrides it. Tables: projects, runs, companies, project_companies, facts, events, geocodes, plus run_stages, plan_revisions, jobs, fact_changes, monitors, prototypes, knowledge, chat_messages, schema_migrations. Schema changes go in a new numbered file under `migrations/`; never edit an applied one.
 - Companies share a normalized unique domain across projects. Findings remain linked to their project; there is no automatic cross-project fact reuse or semantic memory.
 - Only one run can be active at a time. Use a single API process. Unfinished runs and jobs become `interrupted` on restart; saved findings remain. No automatic paid restart: resume is an explicit route and reuses saved stages.
 - Keep findings and their activity events transactional. Persist before displaying progress.
@@ -74,15 +77,28 @@ API routes: `GET /api/config`, `GET /api/projects`, `GET /api/projects/{id}`, `P
 - Change detection is decided in `Store.merge_finding`, never by model wording. Unreachable data is never a withdrawal; evidence and plan revisions are append-only.
 - Live map pins require optional geocoding of an eligible sourced address and an exact match. Respect geocoder/tile provider requirements and retain map attribution.
 
+## Project research chat
+
+Routes: `GET /api/projects/{id}/chat` (latest 50 messages), `POST /api/projects/{id}/chat` with `{request_id, message}`, and `POST /api/projects/{id}/chat/{message_id}/plan`. Storage is migration 0004 (`knowledge`, `chat_messages`) in the same SQLite database.
+
+- Order: answer cache, then one Responses call over saved findings, evidence gaps, the structured plan and saved web notes (no tools). Only if that cannot answer with valid IDs, one web-search call (`max_tool_calls=2`). At most two Responses calls per question; budgets are `chat` and `chat_web` in `config.STAGE_BUDGETS`; the model is `OPENAI_CHAT_MODEL` (default `gpt-5.4-mini`), low reasoning, SDK retries off. There is no background chat task.
+- Code decides everything that matters. An answer that cites nothing, or any ID that was not shown to the model, is rejected whole. An answer may also rest on the founder's brief or on the saved plan: the model only sets `uses_brief` / `uses_plan`, and code builds those citations from the project ID and the plan revision (internal links, labelled as user input or plan hypothesis; never a model-supplied URL). Only an answer citing a finding or web note can be added to the plan. A web note is saved only if its URL is in `response_sources` of that same response; saved notes live in `knowledge` and are never competitor facts.
+- Every query is filtered by `project_id`. The model never produces SQL, code or tool choices. Questions, history, findings, plan text and web pages are passed as JSON data, and the UI renders plain text.
+- Cache: SHA-256 of the normalized question (Unicode NFKC, case, whitespace and end punctuation only) plus a fingerprint of current findings, evidence gaps, the brief, latest plan revision and knowledge IDs, valid for `CHAT_CACHE_TTL_SECONDS` (default 24 hours). Any change to those invalidates it. Short or referential follow-ups ("what about that one?") are answered with the last four messages and are never cached or reused. Errors and no-evidence replies are never cached.
+- `request_id` makes a submission idempotent: a finished one is replayed without a provider call. One chat request per project runs at a time; another gets HTTP 409. This lock is in process memory, so it relies on the single API process.
+- Saved web notes: all notes of the project are searched lexically and the 20 best are shown to the model. All current findings are always shown; the plan is trimmed first if the request would exceed its size bound. The plan context includes the newest 8 supplemental notes, so a question about what was added to the plan can be answered.
+- Plan: the button, or a whole-message instruction such as "Add this information to the business plan" (it targets the last assistant message only), appends a revision whose `research_notes` gains that answer with its message ID and a snapshot of its citations. Earlier revisions are not modified. `Store.save_plan` copies the notes into every later research/watch/upgrade revision inside its write transaction. Chat revisions are stored with `trigger='upgrade'` and a `chat:<message id>` source (the 0002 CHECK is not edited) and are reported as `trigger: "chat"`.
+- Demo mode answers with rules over the saved fixtures and one fictional web note on a reserved example domain; it opens no connection.
+
 ## Demo versus live
 
 `./run-demo` explicitly sets `RESEARCH_MODE=demo`. Coffee-shop and SaaS ideas use fictional fixtures on reserved example domains; other ideas use the New York museum fixture. All are visibly labeled Demo, and analysis/strategy/plan come from rule-based templates. Do not present it as fresh research. Basemap tiles still need a network connection.
 
 Without that script, the default is live mode. Copy `backend/.env.example` to `backend/.env` and configure `OPENAI_API_KEY` locally. Missing live credentials disable submission and return HTTP 503; never silently substitute demo results.
 
-Use the official OpenAI SDK for live AI. Models are configurable with `OPENAI_QUALIFIER_MODEL`, `OPENAI_SCOUT_MODEL`, `OPENAI_RESEARCH_MODEL`, `OPENAI_ANALYST_MODEL`, `OPENAI_STRATEGIST_MODEL`, and `OPENAI_PLANNER_MODEL`; inspect `config.py` for defaults. The current code requests low reasoning effort. Do not conflate a coding agent's reasoning setting with the app's model settings.
+Use the official OpenAI SDK for live AI. Models are configurable with `OPENAI_QUALIFIER_MODEL`, `OPENAI_SCOUT_MODEL`, `OPENAI_RESEARCH_MODEL`, `OPENAI_ANALYST_MODEL`, `OPENAI_STRATEGIST_MODEL`, `OPENAI_PLANNER_MODEL`, and `OPENAI_CHAT_MODEL`; inspect `config.py` for defaults. The current code requests low reasoning effort. Do not conflate a coding agent's reasoning setting with the app's model settings.
 
-Run the backend suite without external API calls, including prototype persistence, migration upgrades, HTTP refresh-job resume and scheduled-job cancellation. The combined frontend must pass TypeScript checking and the production build. **Real OpenAI research and PostgreSQL/Aiven checkpoints remain unverified end to end until credentials are supplied.** Only checkpoints currently support Postgres; business data remains SQLite. See the migration path in docs/ORCHESTRATION.md.
+Run the backend suite without external API calls, including prototype persistence, migration upgrades, HTTP refresh-job resume and scheduled-job cancellation. The combined frontend must pass TypeScript checking and the production build. **Real OpenAI research, the live chat calls and PostgreSQL/Aiven checkpoints remain unverified end to end until credentials are supplied.** Only checkpoints currently support Postgres; business data remains SQLite. See the migration path in docs/ORCHESTRATION.md.
 
 ## Setup and verification
 
@@ -106,7 +122,7 @@ npm --prefix frontend run typecheck
 npm --prefix frontend run build
 ```
 
-For frontend development, run FastAPI on port 8000 and `npm --prefix frontend run dev` in another terminal. See MVP.md for full live configuration and local stdio MCP setup. Keep the web app on loopback for local review; it has no application authentication. The resume, cancel, clarify, jobs and monitor routes must be protected before any shared deployment.
+For frontend development, run FastAPI on port 8000 and `npm --prefix frontend run dev` in another terminal. See MVP.md for full live configuration and local stdio MCP setup. Keep the web app on loopback for local review; it has no application authentication. The resume, cancel, clarify, jobs, monitor and chat routes must be protected before any shared deployment.
 
 ## Team workflow
 
