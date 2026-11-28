@@ -88,48 +88,11 @@ The source is independent of FirstLaunch's existing layouts. You can rebuild a w
 
 FirstLaunch runs as a small Python service serving a React application. LangGraph coordinates the research stages; versioned Markdown files give each agent its instructions.
 
-```mermaid
-flowchart TD
-    User["Founder · business idea"] --> UI["React + TypeScript workspace"]
-    UI --> API["Python · FastAPI"]
-
-    API --> Graph["LangGraph research workflow"]
-    Graph --> OpenAI["OpenAI Responses API<br/>reasoning + web search"]
-    Graph --> Store[("SQLite<br/>projects · evidence · plans · chat · websites")]
-    Graph --> Checkpoints[("LangGraph checkpoints<br/>SQLite or PostgreSQL / Aiven")]
-
-    API --> Chat["Project chat<br/>saved data → bounded web fallback"]
-    Chat <--> Store
-    Chat --> OpenAI
-
-    API --> Design["Reference research + art direction"]
-    Design --> OpenAI
-    Design --> Build["Codex + Markdown UI skills"]
-    Build --> Output["Isolated preview + website ZIP"]
-    Build --> Store
-
-    Store --> MCP["Read-only MCP tools"]
-    API --> Mollie["Mollie checkout + webhooks"]
-
-    classDef ai fill:#33216b,color:#fff,stroke:#a38bea;
-    classDef output fill:#1d493c,color:#fff,stroke:#86c9b2;
-    class OpenAI,Build,Design ai;
-    class Output output;
-```
+![FirstLaunch system architecture](docs/images/architecture.svg)
 
 ### The research team
 
-```mermaid
-flowchart LR
-    Q["Qualifier"] --> S["Scout"]
-    S --> R["Researchers<br/>bounded parallel work"]
-    R --> A["Analyst"]
-    A --> T["Strategist"]
-    T --> P["Planner"]
-    P --> L["Versioned launch plan"]
-    L -. "optional refresh" .-> W["Watcher / Upgrader"]
-    W -. "new evidence and revisions" .-> L
-```
+![FirstLaunch research agent workflow](docs/images/research-workflow.svg)
 
 | Agent | Responsibility |
 | --- | --- |

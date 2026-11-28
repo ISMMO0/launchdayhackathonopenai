@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="820" viewBox="0 0 1200 820" role="img" aria-label="FirstLaunch architecture: React, FastAPI, LangGraph, OpenAI, Codex and storage">
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8" fill="#a696d9"/></marker></defs>
+<rect width="1200" height="820" rx="24" fill="#101018"/>
+<style>text{font-family:ui-sans-serif,system-ui,sans-serif} .title{font-size:21px;font-weight:650;fill:#f7f5ff} .body{font-size:15px;fill:#b8b4c9} .small{font-size:13px;fill:#a8a2ba} .line{fill:none;stroke:#a696d9;stroke-width:2;marker-end:url(#arrow)}</style>
+<text x="40" y="44" class="small" letter-spacing="3">FIRSTLAUNCH / SYSTEM ARCHITECTURE</text>
+<rect x="40" y="90" width="260" height="100" rx="16" fill="#191922" stroke="#393442"/>
+<text x="62" y="124" class="title">React workspace</text>
+<text x="62" y="150" class="body">Research · plans · websites</text>
+<rect x="450" y="90" width="260" height="100" rx="16" fill="#191922" stroke="#393442"/>
+<text x="472" y="124" class="title">FastAPI</text>
+<text x="472" y="150" class="body">Python application service</text>
+<rect x="860" y="90" width="300" height="100" rx="16" fill="#191922" stroke="#393442"/>
+<text x="882" y="124" class="title">SQLite</text>
+<text x="882" y="150" class="body">Evidence · plans · chat · source</text>
+<path d="M300 140 H450" class="line"/>
+<path d="M710 140 H860" class="line"/>
+<rect x="40" y="310" width="300" height="118" rx="16" fill="#191922" stroke="#393442"/>
+<text x="62" y="344" class="title">Research workflow</text>
+<text x="62" y="370" class="body">LangGraph orchestration</text>
+<text x="62" y="392" class="body">Versioned agent instructions</text>
+<rect x="450" y="310" width="300" height="118" rx="16" fill="#191922" stroke="#393442"/>
+<text x="472" y="344" class="title">Project chat</text>
+<text x="472" y="370" class="body">Saved evidence first</text>
+<text x="472" y="392" class="body">Bounded web-search fallback</text>
+<rect x="860" y="310" width="300" height="118" rx="16" fill="#191922" stroke="#393442"/>
+<text x="882" y="344" class="title">Website workflow</text>
+<text x="882" y="370" class="body">Reference research + design brief</text>
+<text x="882" y="392" class="body">Markdown UI skills + source checks</text>
+<path d="M580 190 V250 H190 V310" class="line"/>
+<path d="M580 250 H600 V310" class="line"/>
+<path d="M600 250 H1010 V310" class="line"/>
+<rect x="160" y="550" width="570" height="100" rx="16" fill="#251d3d" stroke="#8060c6"/>
+<text x="182" y="584" class="title">OpenAI Responses API</text>
+<text x="182" y="610" class="body">Research · reasoning · web search · art direction</text>
+<rect x="860" y="550" width="300" height="100" rx="16" fill="#251d3d" stroke="#8060c6"/>
+<text x="882" y="584" class="title">OpenAI Codex</text>
+<text x="882" y="610" class="body">Standalone website source</text>
+<path d="M190 428 V500 H350 V550" class="line"/>
+<path d="M600 428 V550" class="line"/>
+<path d="M860 370 H795 V600 H730" class="line"/>
+<path d="M1010 428 V550" class="line"/>
+<rect x="860" y="700" width="300" height="80" rx="16" fill="#191922" stroke="#393442"/>
+<text x="882" y="734" class="title">Preview + ZIP</text>
+<text x="882" y="760" class="body">Generated landing-page project</text>
+<path d="M1010 650 V700" class="line"/>
+<text x="40" y="719" class="small">CONNECTED SERVICES</text>
+<text x="40" y="750" class="body">Aiven / PostgreSQL checkpoints · Mollie payments · Read-only MCP</text>
+<text x="40" y="780" class="small">Business data remains in SQLite; PostgreSQL is optional for workflow checkpoints.</text>
+</svg>
