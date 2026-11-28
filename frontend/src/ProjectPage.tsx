@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { api, displayDate, readableError } from './api'
 import type { Claim, Config, Fact, MapData, Orchestration, Point, Project, Source } from './api'
-import { AREA_LETTERS, MarketMap } from './MarketMap'
+import { AREA_LETTERS, MapBoundary, MarketMap } from './MarketMap'
 import { ProjectChat } from './ProjectChat'
 import { PrototypePanel, usePrototype } from './PrototypePanel'
 import type { PrototypeState } from './PrototypePanel'
@@ -452,7 +452,9 @@ export function ProjectPage({ project, config }: { project: Project; config: Con
               <span><i className="legend-area" />Suggested area</span>
               <span><i className="legend-pin" />Competitor</span>
             </div>
-            <MarketMap companies={project.companies} config={config} data={mapData} selected={area} onSelect={selectArea} />
+            <MapBoundary key={JSON.stringify(mapData?.areas.map(item => item.place?.bbox) ?? [])}>
+              <MarketMap companies={project.companies} config={config} data={mapData} selected={area} onSelect={selectArea} />
+            </MapBoundary>
             {mapData && !mapData.geocoding && <p className="map-note">{project.mode === 'demo'
               ? 'Demo mode never looks places up, so only fixture pins are shown. Live research places your target area and suggested areas.'
               : 'Place lookup is off. Set GEOCODER_URL and GEOCODER_USER_AGENT on the server to outline your target area and place suggestions.'}</p>}

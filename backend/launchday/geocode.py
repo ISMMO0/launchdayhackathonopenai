@@ -79,11 +79,12 @@ class Geocoder:
         results outside it are rejected, so a suggested area cannot resolve to a namesake in another city."""
         if not self.configured or not normalized(query):
             return None
-        params = {"q": query, "format": "jsonv2", "limit": "1", "polygon_geojson": "1", "polygon_threshold": "0.0005"}
+        params = {"q": query, "format": "jsonv2", "limit": "5", "polygon_geojson": "1", "polygon_threshold": "0.0005"}
         if within:
             south, north, west, east = within
             params |= {"viewbox": f"{west},{north},{east},{south}", "bounded": "1"}
-        key = "place:" + json.dumps([self.url, normalized(query), within], sort_keys=True)
+        # v2: outlines preferred over points (best_place); v1 entries may hold a same-named shop.
+        key = "place:v2:" + json.dumps([self.url, normalized(query), within], sort_keys=True)
         async with self.lock:
             cached, place = self.store.get_place(key)
             if cached:
@@ -95,11 +96,19 @@ class Geocoder:
                     response = await client.get(self.url, params=params)
                     response.raise_for_status()
                     rows = response.json()
-                place = parse_place(rows[0]) if rows else None
+                place = best_place(rows)
             except (httpx.HTTPError, ValueError, AttributeError, TypeError, IndexError):
                 return None
             self.store.save_place(key, place)
             return place
+
+
+def best_place(rows: list[dict]) -> dict | None:
+    """Prefer an outline (district, neighbourhood) over a street line, and either over a single point such as a
+    shop that happens to share the name. Among equals, keep OpenStreetMap's own ranking."""
+    shapes = {"Polygon": 0, "MultiPolygon": 0, "LineString": 1, "MultiLineString": 1}
+    ranked = sorted(rows, key=lambda row: shapes.get((row.get("geojson") or {}).get("type"), 2))
+    return next((place for row in ranked if (place := parse_place(row))), None)
 
 
 def parse_place(row: dict) -> dict | None:

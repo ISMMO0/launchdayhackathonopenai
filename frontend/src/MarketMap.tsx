@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { Component, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import L from 'leaflet'
 import type { Company, Config, MapData } from './api'
 import 'leaflet/dist/leaflet.css'
@@ -42,7 +43,7 @@ export function MarketMap({ companies, config, data, selected, onSelect }: {
         : L.rectangle([[target.bbox[0], target.bbox[2]], [target.bbox[1], target.bbox[3]]],
           { color: '#ffb829', weight: 2, dashArray: '6 6', fillOpacity: 0.04 })
       shape.bindTooltip(`Your target area: ${data.location}`, { sticky: true }).addTo(map)
-      bounds.extend(shape.getBounds())
+      bounds.extend([[target.bbox[0], target.bbox[2]], [target.bbox[1], target.bbox[3]]])
     }
 
     data?.areas.forEach((area, index) => {
@@ -61,7 +62,9 @@ export function MarketMap({ companies, config, data, selected, onSelect }: {
       tooltip.textContent = `${letter} · ${area.name} (suggested)`
       label.bindTooltip(tooltip, { direction: 'top', offset: [0, -14] }).on('click', () => onSelect(index)).addTo(map)
       layers.set(index, zone)
-      bounds.extend(zone.getBounds ? zone.getBounds() : L.latLng(place.latitude, place.longitude))
+      // Computed from the data: Leaflet cannot measure a circle before the map has a view (that crashed the page).
+      bounds.extend([[place.bbox[0], place.bbox[2]], [place.bbox[1], place.bbox[3]]])
+      bounds.extend(L.latLng(place.latitude, place.longitude).toBounds(700))
     })
 
     companies.forEach((company, index) => {
@@ -97,4 +100,19 @@ export function MarketMap({ companies, config, data, selected, onSelect }: {
     <div className="market-map" ref={container} aria-label="Map of the target area, suggested areas and competitors" />
     {tileError && <p className="map-note" role="status">The basemap could not load. Areas and sources are still listed below.</p>}
   </>
+}
+
+/** Keeps a map failure inside the Map panel instead of unmounting the whole page. */
+export class MapBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  render() {
+    return this.state.failed
+      ? <p className="map-note" role="alert">The map could not be drawn. The areas and sources are still listed below.</p>
+      : this.props.children
+  }
 }
