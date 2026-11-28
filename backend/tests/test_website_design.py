@@ -1,13 +1,14 @@
 """Portable source, reference provenance and archive routes; no external API calls."""
 import io
 import html
+import json
 import zipfile
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import pytest
 from fastapi.testclient import TestClient
 from launchday import website_design
-from launchday.config import Settings
+from launchday.config import STAGE_BUDGETS, Settings
 from launchday.main import create_app
 from launchday.models import ProjectInput, Source
 from launchday.prototype import PrototypeSite, report_brief
@@ -65,8 +66,25 @@ async def test_reference_research_filters_fabricated_urls_and_is_bounded(monkeyp
     result = await designer.prepare({'idea': 'cafe'}, skill_bundle())
     assert [r['url'] for r in result['references']] == ['https://example.org/cafe']
     call = create.call_args.kwargs
-    assert call['max_tool_calls'] == 2 and call['max_output_tokens'] == 2400
-    assert call['timeout'] == 45 and call['store'] is False
+    assert call['max_tool_calls'] == 2
+    assert (call['max_output_tokens'], call['timeout']) == STAGE_BUDGETS['website_design'] and call['store'] is False
+
+
+
+async def test_reference_research_reads_a_real_response_without_mocking_read_output(monkeypatch):
+    """Regression: read_output looks up STAGE_BUDGETS['website_design']; a missing entry failed every live build."""
+    brief = {'business_type': 'cafe', 'audience': 'locals', 'conversion_goal': 'pilot interest',
+             'art_direction': 'Warm editorial', 'typography': 'serif', 'palette': 'cream and ink',
+             'layout': 'editorial split', 'interactions': 'local form', 'sections': ['hero'],
+             'constraints': [], 'references': [{'url': 'https://example.org/cafe', 'observation': 'Category reference'}]}
+    response = SimpleNamespace(status='completed', incomplete_details=None, output=[SimpleNamespace(
+        type='message', content=[SimpleNamespace(type='output_text', text=json.dumps(brief))])])
+    monkeypatch.setattr(website_design, 'response_sources', lambda *args: {
+        'https://example.org/cafe': Source(url='https://example.org/cafe', method='web_search')})
+    designer = WebsiteDesigner(SimpleNamespace(responses=SimpleNamespace(create=AsyncMock(return_value=response))), 'test-model')
+    result = await designer.prepare({'idea': 'cafe'}, skill_bundle())
+    assert result['art_direction'] == 'Warm editorial'
+    assert result['references'] == [{'url': 'https://example.org/cafe', 'observation': 'Category reference', 'method': 'web_search'}]
 
 
 def test_build_brief_contains_latest_plan_and_notes():
