@@ -12,7 +12,7 @@ A small market research app: describe a business idea and location, research com
 - Interactive Leaflet map linked to competitor cards; pins require sourced locations.
 - Local read-only MCP tools: `list_projects` and `get_project`.
 - Clearly labeled, key-free demo using a fixed New York museum dataset.
-- Backend/MCP tests and a production frontend build; 42 backend tests pass after the orchestration upgrade.
+- Backend/MCP tests and a production frontend build; 44 backend tests pass after the orchestration upgrade.
 
 **Current limit:** live OpenAI research has not yet been verified end to end with a real API key. Demo results are fixtures, not fresh research. Payments, scheduled monitoring, and multi-user accounts are not implemented.
 

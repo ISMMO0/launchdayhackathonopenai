@@ -75,7 +75,7 @@ Without that script, the default is live mode. Copy `backend/.env.example` to `b
 
 Use the official OpenAI SDK for live AI. Models are configurable with `OPENAI_QUALIFIER_MODEL`, `OPENAI_SCOUT_MODEL`, `OPENAI_RESEARCH_MODEL`, `OPENAI_ANALYST_MODEL`, `OPENAI_STRATEGIST_MODEL`, and `OPENAI_PLANNER_MODEL`; inspect `config.py` for defaults. The current code requests low reasoning effort. Do not conflate a coding agent's reasoning setting with the app's model settings.
 
-The backend passes 42 tests without network access. The orchestration upgrade was checked through the HTTP demo flow; its frontend build was not rerun (no frontend file changed). **Real OpenAI research and PostgreSQL/Aiven checkpoints remain unverified end to end until credentials are supplied.** Do not claim otherwise.
+The backend passes 44 tests without external API calls, including HTTP refresh-job resume and scheduled-job cancellation. The orchestration upgrade was checked through the HTTP demo flow; the unchanged frontend passed TypeScript checking and the production build during independent review. **Real OpenAI research and PostgreSQL/Aiven checkpoints remain unverified end to end until credentials are supplied.** Only checkpoints currently support Postgres; business data remains SQLite. See the migration path in docs/ORCHESTRATION.md.
 
 ## Setup and verification
 

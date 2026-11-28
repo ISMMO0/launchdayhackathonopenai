@@ -57,11 +57,21 @@ def create_app(settings: Settings | None = None, research=None) -> FastAPI:
     running: dict[str, asyncio.Task] = {}      # run or job id -> task
     cancelled: set[str] = set()
 
-    def spawn(key: str, coroutine) -> None:
+    def spawn(key: str, coroutine) -> asyncio.Task:
         task = asyncio.create_task(coroutine)
         tasks.add(task)
         running[key] = task
         task.add_done_callback(lambda done: (tasks.discard(done), running.pop(key, None)))
+        return task
+
+    async def run_scheduled(job_id: str) -> None:
+        task = spawn(job_id, run_job(store, app.state.research, settings, job_id, cancelled))
+        try:
+            await task
+        except asyncio.CancelledError:
+            # Cancelling one scheduled job must not stop the scheduler itself.
+            if job_id not in cancelled:
+                raise
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -79,7 +89,7 @@ def create_app(settings: Settings | None = None, research=None) -> FastAPI:
                                  timeout=max(seconds for _, seconds in STAGE_BUDGETS.values()))
             app.state.research = LiveResearch(settings, client, Geocoder(settings, store))
         if settings.scheduler_enabled and app.state.research is not None:
-            tasks.add(asyncio.create_task(scheduler(store, app.state.research, settings)))
+            tasks.add(asyncio.create_task(scheduler(store, app.state.research, settings, runner=run_scheduled)))
         try:
             yield
         finally:
@@ -296,6 +306,26 @@ def create_app(settings: Settings | None = None, research=None) -> FastAPI:
         if job is None:
             raise HTTPException(404, "Job not found.")
         return job
+
+    @app.post("/api/jobs/{job_id}/resume", status_code=202)
+    async def resume_job(job_id: UUID):
+        """Explicitly resume an unfinished refresh using its saved evidence and stage results."""
+        job = store.get_job(str(job_id))
+        if job is None:
+            raise HTTPException(404, "Job not found.")
+        if job["status"] not in {"partial", "failed", "interrupted", "cancelled"} or job["revision"] is not None:
+            raise HTTPException(409, "This job is running or already produced its result. Start a new job instead.")
+        project = project_or_404(UUID(job["project_id"]))
+        research = provider()
+        if project["mode"] != settings.research_mode:
+            raise HTTPException(409, f"This is a {project['mode']} project; the server is in {settings.research_mode} mode.")
+        try:
+            store.reopen_job(job["id"])
+        except JobInProgress:
+            raise HTTPException(409, "A run or refresh job is already active for this project.")
+        cancelled.discard(job["id"])
+        spawn(job["id"], run_job(store, research, settings, job["id"], cancelled))
+        return {"id": job["id"]}
 
     if (FRONTEND_DIST / "index.html").is_file():
         @app.get("/", include_in_schema=False)

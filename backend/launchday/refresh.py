@@ -148,7 +148,7 @@ async def run_job(store: Store, research: Research, settings: Settings, job_id: 
     return store.get_job(job_id)
 
 
-async def tick(store: Store, research: Research, settings: Settings, at=None) -> list[str]:
+async def tick(store: Store, research: Research, settings: Settings, at=None, *, runner=None) -> list[str]:
     """One scheduler pass: claim due opted-in projects and run their jobs one after another.
 
     Claiming advances each due time from now, so a long outage produces one job, not a backlog.
@@ -158,16 +158,19 @@ async def tick(store: Store, research: Research, settings: Settings, at=None) ->
         for _, job_id in store.claim_due(kind, at or now(), settings.interval(kind), settings.research_mode,
                                          settings.scheduler_jobs_per_tick):
             if job_id:
-                await run_job(store, research, settings, job_id)
+                if runner is None:
+                    await run_job(store, research, settings, job_id)
+                else:
+                    await runner(job_id)
                 ran.append(job_id)
     return ran
 
 
-async def scheduler(store: Store, research: Research, settings: Settings) -> None:
+async def scheduler(store: Store, research: Research, settings: Settings, *, runner=None) -> None:
     while True:
         await asyncio.sleep(settings.scheduler_tick_seconds)
         try:
-            await tick(store, research, settings)
+            await tick(store, research, settings, runner=runner)
         except asyncio.CancelledError:
             raise
         except Exception:

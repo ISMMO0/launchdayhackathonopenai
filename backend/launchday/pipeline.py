@@ -6,7 +6,8 @@
 
 Graph state holds only identifiers and routing flags. Facts, stage outputs and plans live in the
 research database; every node first checks its stage record there, so a replay after a restart or
-an explicit resume never repeats a paid call or writes a row twice. LangGraph checkpoints (SQLite
+an explicit resume reuses committed results without duplicate writes. A call interrupted before
+its result is committed may be repeated on explicit resume. LangGraph checkpoints (SQLite
 or PostgreSQL) record where the graph stopped.
 """
 import asyncio

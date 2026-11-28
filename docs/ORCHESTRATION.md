@@ -23,7 +23,7 @@ flowchart LR
 ```
 
 - `backend/launchday/pipeline.py` is an explicit LangGraph `StateGraph`. Graph state holds only IDs and a halt flag.
-- Facts, stage outputs and plans live in the research database (`run_stages`, `plan_revisions`, ...), written in the same transaction as their progress event. Every node checks its stage record first, so a replay never repeats a model call or a write.
+- Facts, stage outputs and plans live in the research database (`run_stages`, `plan_revisions`, ...), written in the same transaction as their progress event. Every node checks its stage record first, so committed results and writes are reused. A call interrupted before its result is committed can be repeated on explicit resume; this does not provide exactly-once external API billing.
 - LangGraph checkpoints: SQLite file `<RESEARCH_DB>.checkpoints` by default; `CHECKPOINT_DATABASE_URL=postgresql://...` selects `AsyncPostgresSaver` (tables are created by `setup()`).
 - Only Scout, Researcher, Watcher and Upgrader get the hosted web search tool. Analyst, Strategist and Planner receive saved facts with IDs and no tools; this is fixed in code (`skills.SEARCH_AGENTS`), not by page content.
 
@@ -94,6 +94,7 @@ Unchanged: `GET /api/config`, `GET /api/projects`, `GET /api/projects/{id}`, `PO
 | `POST /api/projects/{id}/cancel` | Stop the active run or job |
 | `POST /api/projects/{id}/jobs` | Body `{"kind": "watch"}` or `{"kind": "upgrade"}`; returns `{id}` and `Location: /api/jobs/{id}` |
 | `GET /api/projects/{id}/jobs`, `GET /api/jobs/{id}` | Job status, summary, events, changes |
+| `POST /api/jobs/{id}/resume` | Explicitly resume an unfinished refresh with its saved research and stages; rejects active jobs and jobs that already produced a revision |
 | `GET` / `PUT /api/projects/{id}/monitor` | Per-project opt-in: `{"watch": true, "upgrade": false}` |
 
 Job `status`: `running`, `complete` (new revision), `no_change`, `partial`, `failed`, `interrupted`, `cancelled`.
@@ -120,13 +121,22 @@ CLI, from `backend/`: `uv run --locked python -m launchday.cli migrate | watch <
 
 ## Scheduling
 
-Off by default. A job runs on a schedule only when `SCHEDULER_ENABLED=true` and the project opted in through the monitor route. Intervals are separate (`WATCHER_INTERVAL_SECONDS`, `UPGRADER_INTERVAL_SECONDS`, minimum 600). A due project is claimed and its next due time moved forward from now in one transaction, so missed intervals produce one job and a duplicate tick produces none. A unique index allows one active job per project; a busy project is skipped for that interval. Each job has a time budget (`JOB_TIME_BUDGET_SECONDS`).
+Off by default. A job runs on a schedule only when `SCHEDULER_ENABLED=true` and the project opted in through the monitor route. Intervals are separate (`WATCHER_INTERVAL_SECONDS`, `UPGRADER_INTERVAL_SECONDS`, minimum 600). A due project is claimed and its next due time moved forward from now in one transaction, so missed intervals produce one job and a duplicate tick produces none. A unique index allows one active job per project; a busy project is skipped for that interval. Each job has a time budget (`JOB_TIME_BUDGET_SECONDS`). Scheduled jobs use the API's task registry too: `/cancel` stops the current job while leaving the scheduler available for future work. Interrupted jobs are not automatically resumed.
 
 ## Storage and migrations
 
 `backend/launchday/migrations/*.sql` apply once each, in order, recorded in `schema_migrations`. `0001_mvp.sql` is the original schema; `0002_orchestration.sql` only adds columns and tables. Existing MVP projects and facts are read unchanged. Plan revisions and superseded facts are never updated or deleted.
 
-The research database is SQLite. Only LangGraph checkpoints can be moved to PostgreSQL. For Aiven: create a PostgreSQL service, set `CHECKPOINT_DATABASE_URL` to its service URI with `sslmode=require` in `backend/.env`, start the app.
+The research database is SQLite. Only LangGraph checkpoints can currently be moved to PostgreSQL. For Aiven checkpoints, use the existing service URI in `CHECKPOINT_DATABASE_URL` through the server environment or ignored `backend/.env`. Use the service's TLS instructions and CA certificate; for verified TLS the URI can include `sslmode=verify-full&sslrootcert=/absolute/path/to/ca.pem`. Never commit credentials or log the URI. This configuration has not been exercised against Aiven yet.
+
+Moving checkpoints does **not** move projects, facts, plans or monitoring state. Before deployment with Aiven as the business database:
+
+1. Back up SQLite and preserve project/run UUIDs, fact IDs, source provenance, plan revisions and schedule state.
+2. Add a PostgreSQL implementation of the existing Store operations and versioned PostgreSQL migrations. SQLite SQL files and `BEGIN IMMEDIATE` must not be applied to Postgres unchanged.
+3. Map JSON payloads to JSONB, migrate in foreign-key order, reset sequences and preserve unique stage/plan keys and normalized domains.
+4. Replace SQLite admission/claim transactions with PostgreSQL row/advisory locking; test duplicate ticks, concurrent jobs and idempotent stage writes.
+5. Verify API and MCP behavior, migrations, interruption/resume and plan history against a local PostgreSQL instance, then the Aiven test database with certificate verification.
+6. Switch API, CLI and MCP together only after validation. Until then, keep one API process and durable storage for SQLite; an ephemeral container filesystem is insufficient.
 
 ## For the UI teammate
 
@@ -139,12 +149,11 @@ A full demo-generated example is in [sample-launch-plan.md](sample-launch-plan.m
 
 ## Tested and untested
 
-Tested (42 automated tests, fakes and the demo provider, no network): graph order and fan-in, concurrency cap, skills loaded and recorded, clarification, provenance validation, unknown prices/reviews, truncated/refused/incomplete/invalid responses, isolated researcher failure, partial and incomplete plans, cancel, restart and resume without duplicate writes, API and MCP compatibility, plan download and history, Watcher no-change (rewording, new retrieval time), confirmed change, currency/unit switch, unreachable data, Upgrader gap filling and bounds, job lock and resume, scheduler opt-in/due/duplicate/overlap, settings validation, CLI, migration of an MVP database.
+Tested (44 automated tests, fakes and the demo provider, no external API calls): graph order and fan-in, concurrency cap, skills loaded and recorded, clarification, provenance validation, unknown prices/reviews, truncated/refused/incomplete/invalid responses, isolated researcher failure, partial and incomplete plans, cancel, restart and resume without duplicate writes, API and MCP compatibility, plan download and history, Watcher no-change (rewording, new retrieval time), confirmed change, currency/unit switch, unreachable data, Upgrader gap filling and bounds, job lock and HTTP resume, scheduler opt-in/due/duplicate/overlap and cancellation without stopping the scheduler, settings validation, CLI, migration of an MVP database. The unchanged frontend also passed locked installation, TypeScript checking and the production build during independent review.
 
 Not tested:
 - Live OpenAI research end to end (no key was available). Request shape and response handling are tested against a mock transport only.
 - PostgreSQL/Aiven checkpoints against a real server. The code path exists and is configured as documented.
-- The frontend build was not run in this environment (no Node available); no frontend file changed.
 
 ## Limits
 

@@ -47,6 +47,7 @@ class Fake(DemoResearch):
     async def _stage(self, name, call):
         self.calls.append(name)
         if name in self.fail:
+            call.close()
             raise self.fail[name]
         return await call
 
