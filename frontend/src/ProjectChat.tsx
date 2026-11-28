@@ -11,6 +11,7 @@ const ORIGIN_LABELS: Record<string, string> = {
   error: 'Not answered',
   plan_update: 'Launch plan',
 }
+const failed = (failure: unknown) => failure instanceof TypeError ? 'The server could not be reached.' : readableError(failure)
 const EXAMPLES = ['Which competitor has the highest published rating?', 'Which competitor has the lowest price?']
 
 function requestId() {
@@ -57,7 +58,7 @@ export function ProjectChat({ project, onPlanChanged }: { project: Project; onPl
       setText('')
       if (result.messages.some(message => message.plan_revision)) onPlanChanged()
     } catch (failure) {
-      setError(readableError(failure))
+      setError(failed(failure))
     } finally {
       sending.current = false
     }
@@ -78,7 +79,7 @@ export function ProjectChat({ project, onPlanChanged }: { project: Project; onPl
       setMessages(current => (current ?? []).map(item => item.id === message.id ? { ...item, added_revision: result.revision } : item))
       onPlanChanged()
     } catch (failure) {
-      setError(readableError(failure))
+      setError(failed(failure))
     } finally {
       setAdding(null)
     }

@@ -119,13 +119,23 @@ MCP (read-only, additive): `list_plan_revisions`, `get_launch_plan`.
 
 CLI, from `backend/`: `uv run --locked python -m launchday.cli migrate | watch <id> | upgrade <id> | tick | plan <id> [--revision N]`.
 
+### Project chat
+
+| Route | Result |
+| --- | --- |
+| `GET /api/projects/{id}/chat` | `{messages, busy}`: latest 50 messages, oldest first |
+| `POST /api/projects/{id}/chat` | Body `{request_id, message}` (`request_id` 8-64 of `A-Za-z0-9_-`, message 1-500 characters). Returns `{messages: [user, assistant], replayed}`. 409 while another chat request, or research, is running for the project; 503 without a live provider |
+| `POST /api/projects/{id}/chat/{message_id}/plan` | `{revision, already_added}`. 404 for a message that is missing or belongs to another project; 409 for an answer without citations or a project without a plan |
+
+A message is `{id, request_id, role, content, origin, cached, citations, plan_revision, added_revision, created_at}` with `origin` one of `saved_data`, `web_research`, `no_evidence`, `error`, `plan_update`. A citation is `{type: fact|knowledge, id, label, url, title, method, statement}`. Provider errors, refusals, timeouts and unsourced results are HTTP 200 with origin `error` or `no_evidence`; they are never cached. `GET .../plan` returns `research_notes` and `GET .../orchestration` returns `plan.research_notes`: `{message_id, question, text, basis, citations, added_at}`. Revisions made from the chat report `trigger: "chat"`. The rules are in AGENTS.md under "Project research chat".
+
 ## Scheduling
 
 Off by default. A job runs on a schedule only when `SCHEDULER_ENABLED=true` and the project opted in through the monitor route. Intervals are separate (`WATCHER_INTERVAL_SECONDS`, `UPGRADER_INTERVAL_SECONDS`, minimum 600). A due project is claimed and its next due time moved forward from now in one transaction, so missed intervals produce one job and a duplicate tick produces none. A unique index allows one active job per project; a busy project is skipped for that interval. Each job has a time budget (`JOB_TIME_BUDGET_SECONDS`). Scheduled jobs use the API's task registry too: `/cancel` stops the current job while leaving the scheduler available for future work. Interrupted jobs are not automatically resumed.
 
 ## Storage and migrations
 
-`backend/launchday/migrations/*.sql` apply once each, in order, recorded in `schema_migrations`. `0001_mvp.sql` is the original schema; `0002_orchestration.sql` only adds columns and tables. Existing MVP projects and facts are read unchanged. Plan revisions and superseded facts are never updated or deleted.
+`backend/launchday/migrations/*.sql` apply once each, in order, recorded in `schema_migrations`. `0001_mvp.sql` is the original schema; `0002_orchestration.sql` only adds columns and tables; `0004_chat.sql` adds the chat tables `knowledge` and `chat_messages`. Existing MVP projects and facts are read unchanged. Plan revisions and superseded facts are never updated or deleted.
 
 The research database is SQLite. Only LangGraph checkpoints can currently be moved to PostgreSQL. For Aiven checkpoints, use the existing service URI in `CHECKPOINT_DATABASE_URL` through the server environment or ignored `backend/.env`. Use the service's TLS instructions and CA certificate; for verified TLS the URI can include `sslmode=verify-full&sslrootcert=/absolute/path/to/ca.pem`. Never commit credentials or log the URI. This configuration has not been exercised against Aiven yet.
 
@@ -151,13 +161,16 @@ A full demo-generated example is in [sample-launch-plan.md](sample-launch-plan.m
 
 Tested (44 automated tests, fakes and the demo provider, no external API calls): graph order and fan-in, concurrency cap, skills loaded and recorded, clarification, provenance validation, unknown prices/reviews, truncated/refused/incomplete/invalid responses, isolated researcher failure, partial and incomplete plans, cancel, restart and resume without duplicate writes, API and MCP compatibility, plan download and history, Watcher no-change (rewording, new retrieval time), confirmed change, currency/unit switch, unreachable data, Upgrader gap filling and bounds, job lock and HTTP resume, scheduler opt-in/due/duplicate/overlap and cancellation without stopping the scheduler, settings validation, CLI, migration of an MVP database. The unchanged frontend also passed locked installation, TypeScript checking and the production build during independent review.
 
+The project chat adds `backend/tests/test_chat.py` (mocked provider and the offline demo): saved-data answers, ranking over all competitors, cache hit and invalidation, follow-ups, web-note persistence and reuse, unsourced or failed answers, idempotent and overlapping requests, project isolation, plan notes and the 0004 upgrade.
+
 Not tested:
+- The live chat calls against the real API. Request options and response handling are tested against a mocked client only.
 - Live OpenAI research end to end (no key was available). Request shape and response handling are tested against a mock transport only.
 - PostgreSQL/Aiven checkpoints against a real server. The code path exists and is configured as documented.
 
 ## Limits
 
-- No authentication. Keep the app on loopback. The resume, cancel, clarify, jobs and monitor routes start paid work or change state and must be protected before any shared deployment.
+- No authentication. Keep the app on loopback. The resume, cancel, clarify, jobs, monitor and chat routes start paid work or change state and must be protected before any shared deployment.
 - One API process; one research run at a time, one job per project.
 - Demo mode uses fictional fixtures (coffee shop, SaaS, and the original museum fixture for other ideas) and rule-based templates. It demonstrates the workflow, not research.
 - The plan contains no revenue, footfall, rent or market-size figures; these appear as assumptions or open questions.
