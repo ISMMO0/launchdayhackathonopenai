@@ -123,7 +123,7 @@ function App() {
   return (
     <>
       <header className="topbar">
-        <a className="brand" href="#/" aria-label="Fieldwork dashboard"><Logo />Fieldwork</a>
+        <a className="brand" href="#/" aria-label="FirstLaunch dashboard"><Logo />FirstLaunch</a>
         <nav className="tabs" aria-label="Main">
           <a href="#/" aria-current={route.page === 'dashboard' ? 'page' : undefined}>Dashboard</a>
           <a href="#/library" aria-current={route.page === 'library' || route.page === 'project' ? 'page' : undefined}>

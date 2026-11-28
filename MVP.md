@@ -1,6 +1,6 @@
-# Fieldwork
+# FirstLaunch
 
-Fieldwork takes a business idea and location through a Scout, up to five competitor Researchers, and one Analyst. The report keeps a source and evidence note with each finding, shows sourced map pins when available, and labels suggested market gaps and next steps as analysis.
+FirstLaunch takes a business idea and location through a Scout, up to five competitor Researchers, and one Analyst. The report keeps a source and evidence note with each finding, shows sourced map pins when available, and labels suggested market gaps and next steps as analysis.
 
 ## Run the demo
 
@@ -38,15 +38,15 @@ Operators choosing the public OpenStreetMap Foundation geocoder must read its [N
 
 ## Build a website from a report
 
-Opening a finished report with saved findings starts a website build. Fieldwork shows its progress and saves the resulting preview beside the report. Demo projects build locally.
+Opening a finished report with saved findings starts a website build. FirstLaunch shows its progress and saves the resulting preview beside the report. Demo projects build locally.
 
-For live reports, set `CODEX_API_KEY` in the ignored `backend/.env` or the server environment, then restart Fieldwork in live mode. Use a Platform application key with `api.agents.read`, `api.agents.write`, and `api.responses.write` access. `CODEX_MODEL` selects the model for this step. `OPENAI_API_KEY` powers Scout, Researchers and Analyst independently. [Agents API quickstart](https://developers.openai.com/api/docs/guides/agents-api/quickstart)
+For live reports, set `CODEX_API_KEY` in the ignored `backend/.env` or the server environment, then restart FirstLaunch in live mode. Use a Platform application key with `api.agents.read`, `api.agents.write`, and `api.responses.write` access. `CODEX_MODEL` selects the model for this step. `OPENAI_API_KEY` powers Scout, Researchers and Analyst independently. [Agents API quickstart](https://developers.openai.com/api/docs/guides/agents-api/quickstart)
 
-Fieldwork sends the business idea, location, findings and analysis to a managed Codex session. New builds include a hero, project overview, benefits, pilot offer, steps, FAQ and signup section. Fieldwork validates the structured copy and renders it in a built-in React layout. Previously saved previews still open. The preview signup is simulated.
+FirstLaunch sends the business idea, location, findings and analysis to a managed Codex session. New builds include a hero, project overview, benefits, pilot offer, steps, FAQ and signup section. FirstLaunch validates the structured copy and renders it in a built-in React layout. Previously saved previews still open. The preview signup is simulated.
 
 ## Connect a local MCP client
 
-Start Fieldwork at least once to initialize its database. Configure a **stdio** MCP server with command `uv` on PATH and these arguments:
+Start FirstLaunch at least once to initialize its database. Configure a **stdio** MCP server with command `uv` on PATH and these arguments:
 
 ```json
 ["run", "--directory", "/absolute/path/to/fieldwork/backend", "--locked", "python", "-m", "launchday.mcp_server"]

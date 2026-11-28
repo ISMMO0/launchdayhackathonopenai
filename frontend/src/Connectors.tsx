@@ -59,13 +59,13 @@ export function Connectors() {
     <section className="connectors" aria-labelledby="connectors-title">
       <header className="connectors-head">
         <h1 id="connectors-title">Connectors</h1>
-        <p>Bring your saved research into an AI assistant. Fieldwork ships a local MCP server that reads the same database as this app.</p>
+        <p>Bring your saved research into an AI assistant. FirstLaunch ships a local MCP server that reads the same database as this app.</p>
       </header>
 
       <article className="connector">
         <div className="connector-summary">
           <div className="connector-title">
-            <h2>Fieldwork research</h2>
+            <h2>FirstLaunch research</h2>
             <span className="status status-complete"><span />Available</span>
           </div>
           <p>Ask Claude, Cursor or any MCP client about markets you have mapped, and it answers from your saved, sourced findings.</p>

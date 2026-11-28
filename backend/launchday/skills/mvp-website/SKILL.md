@@ -1,8 +1,8 @@
 ---
 name: mvp-website
 metadata:
-  version: 1.0.0
-description: Build an original business landing page from saved research and an art-direction brief. Applies to Fieldwork website generation, not full SaaS application development.
+  version: 1.0.1
+description: Build an original business landing page from saved research and an art-direction brief. Applies to FirstLaunch website generation, not full SaaS application development.
 ---
 # Business-specific website generation
 

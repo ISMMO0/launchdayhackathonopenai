@@ -85,7 +85,7 @@ class MollieGateway:
     async def create_first_payment(self, customer_id: str, checkout_id: str, plan: Plan) -> dict:
         payload = {
             "amount": {"currency": "EUR", "value": plan.amount},
-            "description": f"Fieldwork {plan.name} — first month",
+            "description": f"FirstLaunch {plan.name} — first month",
             "customerId": customer_id,
             "sequenceType": "first",
             "redirectUrl": self.base_url + "/#/billing",
@@ -103,7 +103,7 @@ class MollieGateway:
             "amount": {"currency": "EUR", "value": plan.amount},
             "interval": "1 month",
             "startDate": next_month(date.today()).isoformat(),
-            "description": f"Fieldwork {plan.name} monthly",
+            "description": f"FirstLaunch {plan.name} monthly",
             "metadata": {"checkout_id": checkout_id, "plan_id": plan.key},
         }
         if not self.local_test_mode:

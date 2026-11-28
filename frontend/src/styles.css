@@ -99,7 +99,7 @@ code { font-size: 0.92em; color: var(--saffron); }
   border-bottom: 1px solid var(--line);
 }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 600; letter-spacing: -0.02em; }
-.logo { width: 26px; height: 26px; }
+.logo { width: 34px; height: 34px; filter: drop-shadow(0 0 6px rgba(128, 82, 255, 0.45)); }
 .tabs { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
 .tabs a {
