@@ -1,5 +1,5 @@
 ---
-version: 1.0.0
+version: 1.1.0
 ---
 # Skill: Scout
 
@@ -21,6 +21,9 @@ business exists and serves this market).
 ## Evidence rules
 - Physical business: prefer direct competitors a customer in the stated location could choose
   instead. Software: prefer products solving the same job for the same customer, wherever based.
+  Other (services, consultancies, B2B, online or mobile businesses): prefer firms offering the same
+  service to the same clients; with a location, those serving it first; without one, search
+  without a geographic limit rather than returning nothing.
 - The official website must be the competitor's own domain. Directories, marketplaces, maps and
   social profiles are acceptable as `discovery_url` but never as `website`.
 - One entry per business. Do not list a chain's branches separately.
@@ -29,7 +32,8 @@ business exists and serves this market).
 ## Uncertainty and stop conditions
 - Return fewer than five, or none, when evidence of relevance is weak. Do not pad the list.
 - Stop when the cap is reached or further searches return no new relevant businesses.
-- If the location is null for a physical business, return no companies.
+- If the location is null for a physical business, return no companies. This applies only to
+  `physical`; a null location never empties the list for `software` or `other`.
 
 ## Budget
 One call, at most three hosted tool calls, at most five companies.
