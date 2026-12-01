@@ -87,7 +87,7 @@ API routes: `POST /api/auth/signup|login|logout`, `GET /api/auth/me`, `GET /api/
 - Frontend: `AuthPage.tsx` (sign in / create account) is shown until `GET /api/auth/me` succeeds; any 401 from `api()` returns to it. The top bar shows the account and a sign-out button.
 - Tests sign in through `tests/support.py` (`signed_in(app)`).
 - Rate limits (`usage_events`, migration 0006 / postgres 0003; rolling windows, so they hold across restarts): research starts per account per day (new project, resume, clarify, Watcher/Upgrader job; `RESEARCH_RUNS_PER_DAY`, default 5), website builds per day (`WEBSITE_BUILDS_PER_DAY`, 3), answered chat questions per hour (`CHAT_MESSAGES_PER_HOUR`, 30), and sign-in/sign-up attempts per client address and sign-in attempts per email per 15 minutes (`AUTH_ATTEMPTS_PER_15_MINUTES`, 10). Over a limit: HTTP 429 with `Retry-After`. A use whose action did not start (409) is refunded. 0 turns a limit off. Quotas do not depend on the Mollie plan yet.
-- Deployment (not done yet): see [docs/DEPLOY.md](docs/DEPLOY.md). The frontend goes to Vercel (`frontend/vercel.json` forwards `/api/*`), and the backend runs as one container (`backend/Dockerfile`) with Aiven as `DATABASE_URL`.
+- Deployment (not done yet): see [docs/DEPLOY.md](docs/DEPLOY.md). Recommended: the root `Dockerfile` on Aiven Runtime (one container serving the React build and the API on port 8000), with `fieldwork-pg` connected as `DATABASE_URL`; its tables already exist. Alternative: Vercel frontend (`frontend/vercel.json`) plus the API-only `backend/Dockerfile`.
 
 ## Project research chat
 
