@@ -37,6 +37,10 @@ class EmailTaken(Exception):
     pass
 
 
+class ServerBusy(Exception):
+    """The server-wide cap on simultaneous research runs is reached."""
+
+
 class PlanNoteError(Exception):
     """A chat answer cannot be added to the plan. `code` is one of: not_found, unsupported, no_plan."""
 
@@ -242,11 +246,21 @@ class Store:
             return [dict(row) | {"output": _json(row["output"])} for row in db.execute(
                 "SELECT * FROM run_stages WHERE run_id = ? ORDER BY at, stage, key", (run_id,))]
 
-    def create(self, request: ProjectInput, mode: Mode, user_id: str | None = None) -> tuple[str, str]:
+    @staticmethod
+    def _admit(db: sqlite3.Connection, user_id: str | None, max_active: int | None) -> None:
+        """One active run per account, and at most `max_active` across the server (None: no server cap)."""
+        owner, args = ("p.user_id IS NULL", ()) if user_id is None else ("p.user_id = ?", (user_id,))
+        if db.execute(f"""SELECT 1 FROM runs r JOIN projects p ON p.id = r.project_id
+                      WHERE r.status = 'running' AND {owner}""", args).fetchone():
+            raise RunInProgress
+        if max_active and db.execute("SELECT count(*) FROM runs WHERE status = 'running'").fetchone()[0] >= max_active:
+            raise ServerBusy
+
+    def create(self, request: ProjectInput, mode: Mode, user_id: str | None = None, *,
+               max_active: int | None = None) -> tuple[str, str]:
         project_id, run_id, timestamp = str(uuid4()), str(uuid4()), now().isoformat()
         with self.connect(write=True) as db:
-            if db.execute("SELECT 1 FROM runs WHERE status = 'running'").fetchone():
-                raise RunInProgress
+            self._admit(db, user_id, max_active)
             db.execute("INSERT INTO projects (id, idea, location, created_at, request, user_id) VALUES (?, ?, ?, ?, ?, ?)",
                        (project_id, request.idea, request.location or "", timestamp, request.model_dump_json(), user_id))
             db.execute(
@@ -428,11 +442,12 @@ class Store:
         with self.connect(write=True) as db:
             self._finish(db, run_id, status, message, analysis, outcome, clarification)
 
-    def reopen(self, run_id: str, message: str) -> None:
-        """Explicit resume of a stopped run. Keeps the single-active-run rule."""
+    def reopen(self, run_id: str, message: str, *, max_active: int | None = None) -> None:
+        """Explicit resume of a stopped run. Keeps the one-active-run-per-account rule."""
         with self.connect(write=True) as db:
-            if db.execute("SELECT 1 FROM runs WHERE status = 'running'").fetchone():
-                raise RunInProgress
+            owner = db.execute("SELECT p.user_id FROM runs r JOIN projects p ON p.id = r.project_id WHERE r.id = ?",
+                               (run_id,)).fetchone()
+            self._admit(db, owner["user_id"], max_active)
             db.execute("""UPDATE runs SET status = 'running', outcome = NULL, clarification = NULL,
                        message = NULL, finished_at = NULL WHERE id = ?""", (run_id,))
             self._event(db, run_id, "scout", message)
@@ -863,6 +878,29 @@ f"""SELECT revision, {PLAN_TRIGGER}, change_summary, created_at FROM plan_revisi
     def delete_session(self, token_hash: str) -> None:
         with self.connect(write=True) as db:
             db.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+
+    def take(self, subject: str, action: str, limit: int, window_seconds: int) -> tuple[int | None, int]:
+        """Record one use of `action` by `subject` if fewer than `limit` happened in the last `window_seconds`.
+
+        Returns (event id, 0) when allowed, or (None, seconds until the oldest counted use expires)."""
+        stamp = now()
+        since = (stamp - timedelta(seconds=window_seconds)).isoformat()
+        with self.connect(write=True) as db:
+            used = db.execute("""SELECT at FROM usage_events WHERE subject = ? AND action = ? AND at > ?
+                              ORDER BY at LIMIT ?""", (subject, action, since, limit)).fetchall()
+            if len(used) >= limit:
+                frees = datetime.fromisoformat(used[0]["at"]) + timedelta(seconds=window_seconds)
+                return None, max(1, int((frees - stamp).total_seconds()) + 1)
+            event = db.execute("INSERT INTO usage_events (subject, action, at) VALUES (?, ?, ?) RETURNING id",
+                               (subject, action, stamp.isoformat())).fetchone()["id"]
+            if event % 200 == 0:                    # keep the table small; no window is longer than a day
+                db.execute("DELETE FROM usage_events WHERE at < ?", ((stamp - timedelta(days=2)).isoformat(),))
+            return event, 0
+
+    def refund(self, event_id: int) -> None:
+        """Give back a use whose action did not start (for example a 409)."""
+        with self.connect(write=True) as db:
+            db.execute("DELETE FROM usage_events WHERE id = ?", (event_id,))
 
     def claim_projects(self, user_id: str) -> int:
         """Give every project without an owner (made before accounts existed) to this account."""

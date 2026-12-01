@@ -172,7 +172,7 @@ Not tested:
 ## Limits
 
 - Email and password accounts only: no email verification, password reset or team sharing. Every project route checks the owner.
-- One API process; one research run at a time, one job per project.
+- One API process; one research run per account at a time (at most `MAX_ACTIVE_RUNS` server-wide), one job per project. Per-account daily and hourly quotas are listed in AGENTS.md.
 - Demo mode uses fictional fixtures (coffee shop, SaaS, and the original museum fixture for other ideas) and rule-based templates. It demonstrates the workflow, not research.
 - The plan contains no revenue, footfall, rent or market-size figures; these appear as assumptions or open questions.
 - Review evidence is limited to pages the hosted search tool can reach. There is no Google Reviews integration.

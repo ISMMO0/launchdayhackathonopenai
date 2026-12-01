@@ -67,7 +67,7 @@ API routes: `POST /api/auth/signup|login|logout`, `GET /api/auth/me`, `GET /api/
 
 - SQLite defaults to `backend/.data/research.sqlite3`; `RESEARCH_DB` overrides it. Tables: projects, runs, companies, project_companies, facts, events, geocodes, plus run_stages, plan_revisions, jobs, fact_changes, monitors, prototypes, knowledge, chat_messages, schema_migrations. With `DATABASE_URL=postgresql://...` (Aiven) the same tables live in PostgreSQL. Schema changes go in a new numbered file under both `migrations/` and `migrations/postgres/`; never edit an applied one.
 - Companies share a normalized unique domain across projects. Findings remain linked to their project; there is no automatic cross-project fact reuse or semantic memory.
-- Only one run can be active at a time. Use a single API process. Unfinished runs and jobs become `interrupted` on restart; saved findings remain. No automatic paid restart: resume is an explicit route and reuses saved stages.
+- One active run per account, and at most `MAX_ACTIVE_RUNS` (default 3) across the server. Use a single API process. Unfinished runs and jobs become `interrupted` on restart; saved findings remain. No automatic paid restart: resume is an explicit route and reuses saved stages.
 - Keep findings and their activity events transactional. Persist before displaying progress.
 - Preserve source URL, method, evidence note and available timestamps. A search citation is not proof that a page was opened or a claim independently verified.
 - Never fabricate prices, ratings, quotations, addresses, coordinates or retrieval dates. Missing values remain unknown.
@@ -86,6 +86,8 @@ API routes: `POST /api/auth/signup|login|logout`, `GET /api/auth/me`, `GET /api/
 - Mollie checkout uses the signed-in account's email. Projects created before accounts keep `user_id` NULL and are hidden; `python -m launchday.cli claim-projects EMAIL` gives them to one account.
 - Frontend: `AuthPage.tsx` (sign in / create account) is shown until `GET /api/auth/me` succeeds; any 401 from `api()` returns to it. The top bar shows the account and a sign-out button.
 - Tests sign in through `tests/support.py` (`signed_in(app)`).
+- Rate limits (`usage_events`, migration 0006 / postgres 0003; rolling windows, so they hold across restarts): research starts per account per day (new project, resume, clarify, Watcher/Upgrader job; `RESEARCH_RUNS_PER_DAY`, default 5), website builds per day (`WEBSITE_BUILDS_PER_DAY`, 3), answered chat questions per hour (`CHAT_MESSAGES_PER_HOUR`, 30), and sign-in/sign-up attempts per client address and sign-in attempts per email per 15 minutes (`AUTH_ATTEMPTS_PER_15_MINUTES`, 10). Over a limit: HTTP 429 with `Retry-After`. A use whose action did not start (409) is refunded. 0 turns a limit off. Quotas do not depend on the Mollie plan yet.
+- Deployment (not done yet): see [docs/DEPLOY.md](docs/DEPLOY.md). The frontend goes to Vercel (`frontend/vercel.json` forwards `/api/*`), and the backend runs as one container (`backend/Dockerfile`) with Aiven as `DATABASE_URL`.
 
 ## Project research chat
 

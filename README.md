@@ -162,6 +162,7 @@ FirstLaunch is a hackathon MVP with real integrations and explicit boundaries:
 - **Generated output:** a standalone landing page with local demonstration interactions; authentication, real email collection, payments inside generated sites, and full application backends need separate implementation.
 - **Payments:** Mollie checkout and webhook handling are integrated. Paid-access enforcement, customer quotas, and cancellation are not implemented; plan cards describe the intended offers.
 - **Operations:** the app assumes one API process. Accounts are email and password, with each project private to its owner; there is no email verification or password reset yet.
+- **Limits and deployment:** per-account quotas on research runs, MVP builds and chat, plus sign-in throttling. Deployment (Vercel frontend, one backend container, Aiven) is prepared in [docs/DEPLOY.md](docs/DEPLOY.md) but not done.
 - **Quality:** source validation and automated tests do not guarantee factual accuracy, visual quality, or every live provider configuration. Review the evidence and generated code before publishing.
 
 ## Development and documentation
