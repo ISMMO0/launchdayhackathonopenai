@@ -644,11 +644,12 @@ def test_cli_manual_trigger(store, tmp_path, monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out)["status"] == "no_change"
     assert cli_main(["plan", project_id]) == 0
     assert capsys.readouterr().out.startswith("# Launch plan")
-    assert cli_main(["migrate"]) == 0 and "0002_orchestration" in capsys.readouterr().out
+    assert cli_main(["migrate"]) == 0 and {"0002_orchestration", "pg-0001_schema"} & set(capsys.readouterr().out.split())
 
 
 # ---- migrations ----
 
+@pytest.mark.sqlite_only
 def test_migration_preserves_existing_mvp_data(tmp_path, settings):
     path = tmp_path / "research.db"
     db = sqlite3.connect(path)

@@ -1,3 +1,4 @@
+import pytest
 """Billing checks use provider doubles only; no payment requests are made."""
 import asyncio
 from datetime import date
@@ -23,6 +24,7 @@ def test_disabled_billing_preserves_chat(tmp_path):
         assert "/api/projects/{project_id}/chat/{message_id}/plan" in routes
 
 
+@pytest.mark.sqlite_only
 def test_billing_chat_migrations_coexist(tmp_path):
     store = Store(tmp_path / "research.db")
     store.initialize()

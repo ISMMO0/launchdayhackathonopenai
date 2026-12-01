@@ -136,16 +136,18 @@ Off by default. A job runs on a schedule only when `SCHEDULER_ENABLED=true` and 
 
 `backend/launchday/migrations/*.sql` apply once each, in order, recorded in `schema_migrations`. `0001_mvp.sql` is the original schema; `0002_orchestration.sql` only adds columns and tables; `0004_chat.sql` adds the chat tables `knowledge` and `chat_messages`. Existing MVP projects and facts are read unchanged. Plan revisions and superseded facts are never updated or deleted.
 
-The research database is SQLite. Only LangGraph checkpoints can currently be moved to PostgreSQL. For Aiven checkpoints, use the existing service URI in `CHECKPOINT_DATABASE_URL` through the server environment or ignored `backend/.env`. Use the service's TLS instructions and CA certificate; for verified TLS the URI can include `sslmode=verify-full&sslrootcert=/absolute/path/to/ca.pem`. Never commit credentials or log the URI. This configuration has not been exercised against Aiven yet.
+The research database is SQLite by default. Set `DATABASE_URL=postgresql://...` (for example the Aiven service URI) to store all business data in PostgreSQL instead; checkpoints then use the same URL unless `CHECKPOINT_DATABASE_URL` overrides it. Set either through the server environment or ignored `backend/.env`. Use the service's TLS instructions and CA certificate; for verified TLS the URI can include `sslmode=verify-full&sslrootcert=/absolute/path/to/ca.pem`. Never commit credentials or log the URI. This configuration has not been exercised against Aiven yet.
 
-Moving checkpoints does **not** move projects, facts, plans or monitoring state. Before deployment with Aiven as the business database:
+How the PostgreSQL store works:
 
-1. Back up SQLite and preserve project/run UUIDs, fact IDs, source provenance, plan revisions and schedule state.
-2. Add a PostgreSQL implementation of the existing Store operations and versioned PostgreSQL migrations. SQLite SQL files and `BEGIN IMMEDIATE` must not be applied to Postgres unchanged.
-3. Map JSON payloads to JSONB, migrate in foreign-key order, reset sequences and preserve unique stage/plan keys and normalized domains.
-4. Replace SQLite admission/claim transactions with PostgreSQL row/advisory locking; test duplicate ticks, concurrent jobs and idempotent stage writes.
-5. Verify API behavior, migrations, interruption/resume and plan history against a local PostgreSQL instance, then the Aiven test database with certificate verification.
-6. Switch API and CLI together only after validation. Until then, keep one API process and durable storage for SQLite; an ephemeral container filesystem is insufficient.
+- Store queries are written once in SQLite syntax. `PgConnection` turns `?` into `%s` and `INSERT OR IGNORE` into `ON CONFLICT DO NOTHING`; the remaining SQL is valid in both databases.
+- PostgreSQL has its own migrations in `migrations/postgres/`, recorded as `pg-<file>` in `schema_migrations`. `0001_schema.sql` equals SQLite 0001-0004 combined. A future schema change needs one file in each folder.
+- Every write transaction takes one advisory lock (`pg_advisory_xact_lock`), the equivalent of SQLite's `BEGIN IMMEDIATE`, so admission checks such as "no other run is active" stay atomic. Connections come from a small pool.
+- JSON and timestamps stay TEXT so both databases hold identical values.
+- Existing SQLite projects are not copied. A fresh PostgreSQL database starts empty.
+- Store calls are synchronous, as with SQLite; against a remote database each one blocks the event loop for one round trip. Keep one API process.
+
+`TEST_DATABASE_URL=postgresql://... uv run --locked pytest -q` runs the whole suite on PostgreSQL, one schema per test; four SQLite-only migration tests are skipped.
 
 ## For the UI teammate
 
@@ -165,7 +167,7 @@ The project chat adds `backend/tests/test_chat.py` (mocked provider and the offl
 Not tested:
 - The live chat calls against the real API. Request options and response handling are tested against a mocked client only.
 - Live OpenAI research end to end (no key was available). Request shape and response handling are tested against a mock transport only.
-- PostgreSQL/Aiven checkpoints against a real server. The code path exists and is configured as documented.
+- PostgreSQL/Aiven against the real Aiven server. The store and checkpoints were tested against a local PostgreSQL 17 only.
 
 ## Limits
 

@@ -67,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     show.add_argument("--revision", type=int)
     args = parser.parse_args(argv)
     settings = Settings()
-    store = Store(settings.research_db)
+    store = Store(settings.database)
     if args.command == "migrate":
         store.initialize()
         with store.connect() as db:

@@ -42,7 +42,7 @@ One FastAPI process serves the built React app and JSON API. The browser polls p
 | `backend/launchday/demo.py` | Fictional demo fixtures (coffee shop, SaaS, museum); no live AI calls |
 | `backend/launchday/prototype.py`, `codex_builder.py` | Persisted landing-page previews; managed Agents API returns structured copy |
 | `backend/launchday/geocode.py` | Optional exact-address geocoding and cache |
-| `backend/launchday/store.py`, `migrations/*.sql` | SQLite transactions, persistence, queries; versioned additive migrations |
+| `backend/launchday/store.py`, `migrations/*.sql`, `migrations/postgres/*.sql` | Persistence and queries on SQLite or PostgreSQL (`DATABASE_URL`); versioned additive migrations per database |
 | `backend/tests/` | Backend contracts, provenance, persistence and failure tests |
 | `frontend/src/main.tsx` | App state, hash routes (`#/`, `#/projects/{id}` live run, `#/library`, `#/library/{id}` project page), API loading and polling |
 | `frontend/src/Dashboard.tsx` | Query bar, agent status, live feed, stage pacing over the brain; a finished run links to its project page |
@@ -64,7 +64,7 @@ API routes: `GET /api/config`, `GET /api/projects`, `GET /api/projects/{id}`, `P
 
 ## Data and research rules
 
-- SQLite defaults to `backend/.data/research.sqlite3`; `RESEARCH_DB` overrides it. Tables: projects, runs, companies, project_companies, facts, events, geocodes, plus run_stages, plan_revisions, jobs, fact_changes, monitors, prototypes, knowledge, chat_messages, schema_migrations. Schema changes go in a new numbered file under `migrations/`; never edit an applied one.
+- SQLite defaults to `backend/.data/research.sqlite3`; `RESEARCH_DB` overrides it. Tables: projects, runs, companies, project_companies, facts, events, geocodes, plus run_stages, plan_revisions, jobs, fact_changes, monitors, prototypes, knowledge, chat_messages, schema_migrations. With `DATABASE_URL=postgresql://...` (Aiven) the same tables live in PostgreSQL. Schema changes go in a new numbered file under both `migrations/` and `migrations/postgres/`; never edit an applied one.
 - Companies share a normalized unique domain across projects. Findings remain linked to their project; there is no automatic cross-project fact reuse or semantic memory.
 - Only one run can be active at a time. Use a single API process. Unfinished runs and jobs become `interrupted` on restart; saved findings remain. No automatic paid restart: resume is an explicit route and reuses saved stages.
 - Keep findings and their activity events transactional. Persist before displaying progress.
@@ -99,7 +99,7 @@ Without that script, the default is live mode. Copy `backend/.env.example` to `b
 
 Use the official OpenAI SDK for live AI. Models are configurable with `OPENAI_QUALIFIER_MODEL`, `OPENAI_SCOUT_MODEL`, `OPENAI_RESEARCH_MODEL`, `OPENAI_ANALYST_MODEL`, `OPENAI_STRATEGIST_MODEL`, `OPENAI_PLANNER_MODEL`, and `OPENAI_CHAT_MODEL`; inspect `config.py` for defaults. The current code requests low reasoning effort. Do not conflate a coding agent's reasoning setting with the app's model settings.
 
-Run the backend suite without external API calls, including prototype persistence, migration upgrades, HTTP refresh-job resume and scheduled-job cancellation. The combined frontend must pass TypeScript checking and the production build. **Real OpenAI research, the live chat calls and PostgreSQL/Aiven checkpoints remain unverified end to end until credentials are supplied.** Only checkpoints currently support Postgres; business data remains SQLite. See the migration path in docs/ORCHESTRATION.md.
+Run the backend suite without external API calls, including prototype persistence, migration upgrades, HTTP refresh-job resume and scheduled-job cancellation. The combined frontend must pass TypeScript checking and the production build. **Real OpenAI research, the live chat calls and PostgreSQL/Aiven checkpoints remain unverified end to end until credentials are supplied.** `DATABASE_URL` moves business data and checkpoints to PostgreSQL; `TEST_DATABASE_URL=postgresql://... uv run --locked pytest -q` runs the suite against it. That path is tested on a local PostgreSQL, not yet on Aiven.
 
 ## Setup and verification
 
