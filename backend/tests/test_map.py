@@ -4,6 +4,7 @@ import time
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from support import signed_in
 
 from launchday import geocode
 from launchday import plan as plans
@@ -104,7 +105,7 @@ def finished_project(client, idea):
 def test_demo_map_lists_areas_without_any_lookup(tmp_path):
     settings = Settings(_env_file=None, research_mode="demo", research_db=tmp_path / "research.db",
                         geocoder_url="https://geo.example/search", geocoder_user_agent="FirstLaunch test (test@example.org)")
-    with TestClient(create_app(settings)) as client:
+    with signed_in(create_app(settings)) as client:
         project = finished_project(client, "A specialty coffee shop")
         body = client.get(f"/api/projects/{project['id']}/map").json()
     assert body == {"location": "Paris 17e", "geocoding": False, "target": None, "areas": []}
@@ -120,7 +121,7 @@ def test_live_map_outlines_the_target_and_places_areas_inside_it(tmp_path, monke
     monkeypatch.setattr(Geocoder, "place", place)
     settings = Settings(_env_file=None, research_mode="live", research_db=tmp_path / "research.db",
                         geocoder_url="https://geo.example/search", geocoder_user_agent="FirstLaunch test (test@example.org)")
-    with TestClient(create_app(settings, research=AreaResearch())) as client:
+    with signed_in(create_app(settings, research=AreaResearch())) as client:
         project = finished_project(client, "A specialty coffee shop")
         body = client.get(f"/api/projects/{project['id']}/map").json()
         markdown = client.get(f"/api/projects/{project['id']}/plan").json()["markdown"]

@@ -12,6 +12,7 @@ import httpx
 import openai
 import pytest
 from fastapi.testclient import TestClient
+from support import signed_in
 
 from launchday import chat, skills
 from launchday.chat import ChatAnswer, DemoChat, LiveChat, WebAnswer, WebNote, needs_context, question_hash, respond
@@ -430,7 +431,7 @@ def test_demo_chat_over_http_is_offline_idempotent_isolated_and_persistent(setti
     def no_network(*args, **kwargs):
         raise AssertionError("demo chat must not open a connection")
     monkeypatch.setattr(openai.AsyncOpenAI, "__init__", no_network)
-    with TestClient(create_app(settings, research=Fake())) as client:
+    with signed_in(create_app(settings, research=Fake())) as client:
         url = client.post("/api/projects", json=COFFEE).headers["Location"]
         assert client.post(f"{url}/chat", json={"request_id": "running-1", "message": RATING}).status_code == 409
         wait_for(client, url)
@@ -471,7 +472,7 @@ def test_demo_chat_over_http_is_offline_idempotent_isolated_and_persistent(setti
             assert client.post(f"{url}/chat", json=bad).status_code == 422
         assert client.post("/api/projects/11111111-1111-1111-1111-111111111111/chat", json=body).status_code == 404
         assert client.get("/api/projects/11111111-1111-1111-1111-111111111111/chat").status_code == 404
-    with TestClient(create_app(settings, research=Fake())) as client:      # restart
+    with signed_in(create_app(settings, research=Fake())) as client:      # restart
         assert [m["content"] for m in client.get(f"{url}/chat").json()["messages"]][:2] == [RATING, answer["content"]]
         assert client.post(f"{url}/chat", json=body).json()["replayed"]
 
@@ -488,7 +489,7 @@ def test_overlapping_requests_make_one_provider_call_and_reject_the_rest(setting
 
     provider = Slow(saved=lambda data: ChatAnswer(answerable=True, answer="Done.", knowledge_ids=[],
                                                   fact_ids=[data["findings"][0]["id"]]))
-    with TestClient(create_app(settings, research=Fake(), chat=provider)) as client:
+    with signed_in(create_app(settings, research=Fake(), chat=provider)) as client:
         url = client.post("/api/projects", json=COFFEE).headers["Location"]
         wait_for(client, url)
         body, results = {"request_id": "request-0001", "message": RATING}, []
@@ -509,11 +510,11 @@ def test_overlapping_requests_make_one_provider_call_and_reject_the_rest(setting
 
 def test_live_server_without_key_refuses_chat_instead_of_using_fixtures(tmp_path):
     settings = Settings(_env_file=None, research_mode="demo", research_db=tmp_path / "research.db")
-    with TestClient(create_app(settings, research=Fake())) as client:
+    with signed_in(create_app(settings, research=Fake())) as client:
         url = client.post("/api/projects", json=COFFEE).headers["Location"]
         wait_for(client, url)
     live = Settings(_env_file=None, research_mode="live", research_db=tmp_path / "research.db")
-    with TestClient(create_app(live)) as client:
+    with signed_in(create_app(live)) as client:
         assert client.get(f"{url}/chat").status_code == 200
         response = client.post(f"{url}/chat", json={"request_id": "request-0001", "message": RATING})
         assert response.status_code == 409 and "demo project" in response.json()["detail"]
@@ -524,7 +525,7 @@ def test_live_server_without_key_refuses_chat_instead_of_using_fixtures(tmp_path
 
 def test_plan_notes_append_revisions_keep_sources_and_survive_later_revisions(settings):
     research = Fake()
-    with TestClient(create_app(settings, research=research)) as client:
+    with signed_in(create_app(settings, research=research)) as client:
         url = client.post("/api/projects", json=COFFEE).headers["Location"]
         wait_for(client, url)
         original = client.get(f"{url}/plan").json()
@@ -649,7 +650,9 @@ def test_migration_0004_upgrades_a_database_from_before_the_chat(tmp_path, setti
     store.initialize()
     assert store.migrate() == []
     db = sqlite3.connect(path)
-    assert {table: db.execute(f"SELECT * FROM {table}").fetchall() for table in before} == before
+    after = {table: db.execute(f"SELECT * FROM {table}").fetchall() for table in before}
+    after["projects"] = [row[:-1] for row in after["projects"]]   # 0005 appends user_id, NULL for old rows
+    assert after == before
     assert [row[1] for row in db.execute("PRAGMA table_info(prototypes)")] == prototype_columns
     indexes = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
     assert {"knowledge_project", "chat_messages_project", "chat_messages_cache"} <= indexes

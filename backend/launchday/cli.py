@@ -62,6 +62,8 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("tick")
     for name in ("watch", "upgrade"):
         commands.add_parser(name).add_argument("project_id")
+    claim = commands.add_parser("claim-projects", help="give projects made before accounts existed to one account")
+    claim.add_argument("email")
     show = commands.add_parser("plan")
     show.add_argument("project_id")
     show.add_argument("--revision", type=int)
@@ -74,6 +76,12 @@ def main(argv: list[str] | None = None) -> int:
             print("\n".join(row[0] for row in db.execute("SELECT version FROM schema_migrations ORDER BY version")))
         return 0
     store.initialize()
+    if args.command == "claim-projects":
+        user = store.user_by_email(args.email.strip().lower())
+        if user is None:
+            raise SystemExit("No account uses this email. Sign up in the app first.")
+        print(f"{store.claim_projects(user['id'])} projects assigned to {user['email']}.")
+        return 0
     if args.command == "plan":
         plan = store.get_plan(args.project_id, args.revision)
         if plan is None:

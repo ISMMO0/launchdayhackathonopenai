@@ -2,6 +2,7 @@ import asyncio
 from datetime import timedelta
 
 from fastapi.testclient import TestClient
+from support import signed_in
 
 from launchday import main as api_module
 from launchday.config import Settings
@@ -15,7 +16,7 @@ from test_orchestration import COFFEE, ROASTERS, Fake, price, wait_for
 def test_refresh_resume_over_http_reuses_saved_research(tmp_path):
     settings = Settings(_env_file=None, research_mode="demo", research_db=tmp_path / "research.db")
     research = Fake()
-    with TestClient(create_app(settings, research=research)) as client:
+    with signed_in(create_app(settings, research=research)) as client:
         project_id = client.post("/api/projects", json=COFFEE).json()["id"]
         project_url = f"/api/projects/{project_id}"
         assert wait_for(client, project_url)["status"] == "complete"
@@ -46,7 +47,7 @@ def test_scheduled_job_can_be_cancelled_without_stopping_scheduler(tmp_path, mon
     settings = Settings(_env_file=None, research_mode="demo", research_db=tmp_path / "research.db",
                         scheduler_enabled=True)
     research = Fake()
-    with TestClient(create_app(settings, research=research)) as client:
+    with signed_in(create_app(settings, research=research)) as client:
         project_id = client.post("/api/projects", json=COFFEE).json()["id"]
         project_url = f"/api/projects/{project_id}"
         assert wait_for(client, project_url)["status"] == "complete"

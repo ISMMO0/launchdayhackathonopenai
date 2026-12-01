@@ -171,7 +171,7 @@ Not tested:
 
 ## Limits
 
-- No authentication. Keep the app on loopback. The resume, cancel, clarify, jobs, monitor and chat routes start paid work or change state and must be protected before any shared deployment.
+- Email and password accounts only: no email verification, password reset or team sharing. Every project route checks the owner.
 - One API process; one research run at a time, one job per project.
 - Demo mode uses fictional fixtures (coffee shop, SaaS, and the original museum fixture for other ideas) and rule-based templates. It demonstrates the workflow, not research.
 - The plan contains no revenue, footfall, rent or market-size figures; these appear as assumptions or open questions.

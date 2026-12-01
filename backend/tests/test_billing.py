@@ -4,6 +4,7 @@ import asyncio
 from datetime import date
 from unittest.mock import AsyncMock
 from fastapi.testclient import TestClient
+from support import signed_in
 from launchday.billing import BillingService, MollieGateway, PLANS, next_month
 from launchday.config import Settings
 from launchday.main import create_app
@@ -15,9 +16,9 @@ def settings(tmp_path, **overrides):
 
 
 def test_disabled_billing_preserves_chat(tmp_path):
-    with TestClient(create_app(settings(tmp_path))) as client:
+    with signed_in(create_app(settings(tmp_path))) as client:
         assert client.get("/api/billing/plans").json()["configured"] is False
-        assert client.post("/api/billing/checkout", json={"email": "a@example.org", "plan_id": "starter"}).status_code == 503
+        assert client.post("/api/billing/checkout", json={"plan_id": "starter"}).status_code == 503
         assert client.post("/api/billing/webhook", data={"id": "tr_example"}).status_code == 503
         routes = client.get("/openapi.json").json()["paths"]
         assert "/api/projects/{project_id}/chat" in routes

@@ -7,13 +7,14 @@ from typing import Literal
 from urllib.parse import parse_qs
 from uuid import UUID
 
-from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from typing_extensions import Annotated
 
+from .auth import SESSION_COOKIE, SESSION_DAYS, hash_password, new_session_token, normalize_email, token_hash, verify_password
 from .chat import DemoChat, LiveChat, add_to_plan, respond
 from .billing import BillingService, public_plans
 from .codex_builder import CodexBuilder
@@ -24,10 +25,10 @@ from .config import FRONTEND_DIST, STAGE_BUDGETS, Settings
 from .demo import DemoResearch
 from .geocode import Geocoder
 from .live import LiveResearch
-from .models import BusinessType, CheckoutInput, Idea, Location, ProjectInput, Short
+from .models import AuthInput, BusinessType, CheckoutInput, Idea, Location, ProjectInput, Short
 from .pipeline import run_project
 from .refresh import run_job, scheduler
-from .store import JobInProgress, PlanNoteError, RunInProgress, Store, now
+from .store import EmailTaken, JobInProgress, PlanNoteError, RunInProgress, Store, now
 
 logger = logging.getLogger(__name__)
 
@@ -148,6 +149,7 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
                 await design_client.close()
 
     app = FastAPI(title="Launch Day Research", lifespan=lifespan)
+    app.state.store = store
 
     @app.middleware("http")
     async def private_api(request, call_next):
@@ -155,6 +157,54 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
         return response
+
+    # ---- accounts: every /api route except config, auth, billing plans and the Mollie webhook needs a session ----
+
+    def current_user(request: Request) -> dict:
+        token = request.cookies.get(SESSION_COOKIE)
+        user = store.session_user(token_hash(token)) if token else None
+        if user is None:
+            raise HTTPException(401, "Sign in to continue.")
+        return user
+
+    User = Annotated[dict, Depends(current_user)]
+
+    def start_session(response: Response, user: dict) -> dict:
+        token = new_session_token()
+        store.create_session(user["id"], token_hash(token), now_plus(SESSION_DAYS * 86400))
+        response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax",
+                            secure=settings.secure_cookies, path="/")
+        return {"id": user["id"], "email": user["email"]}
+
+    @app.post("/api/auth/signup", status_code=201)
+    def signup(body: AuthInput, response: Response):
+        email = normalize_email(body.email)
+        if email is None:
+            raise HTTPException(422, "Enter a valid email address.")
+        try:
+            user = store.create_user(email, hash_password(body.password))
+        except EmailTaken:
+            raise HTTPException(409, "An account already exists for this email. Sign in instead.")
+        return start_session(response, user)
+
+    @app.post("/api/auth/login")
+    def login(body: AuthInput, response: Response):
+        email = normalize_email(body.email)
+        user = store.user_by_email(email) if email else None
+        if not verify_password(body.password, user["password_hash"] if user else None):
+            raise HTTPException(401, "Email or password is incorrect.")
+        return start_session(response, user)
+
+    @app.post("/api/auth/logout")
+    def logout(request: Request, response: Response):
+        if token := request.cookies.get(SESSION_COOKIE):
+            store.delete_session(token_hash(token))
+        response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="lax", secure=settings.secure_cookies)
+        return {"ok": True}
+
+    @app.get("/api/auth/me")
+    def me(user: User):
+        return {"id": user["id"], "email": user["email"]}
 
     @app.get("/api/config")
     def config():
@@ -174,14 +224,11 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
         return {"plans": public_plans(), "configured": settings.billing_configured}
 
     @app.post("/api/billing/checkout")
-    async def billing_checkout(body: CheckoutInput):
+    async def billing_checkout(body: CheckoutInput, user: User):
         if not settings.billing_configured:
             raise HTTPException(503, "Set MOLLIE_API_KEY and PUBLIC_APP_URL, or enable local test mode with a Mollie test key.")
-        email = body.email.strip().lower()
-        if len(email) > 254 or email.count("@") != 1 or any(c.isspace() for c in email):
-            raise HTTPException(422, "Enter a valid email address.")
         try:
-            checkout_url = await billing.checkout(email, body.plan_id)
+            checkout_url = await billing.checkout(user["email"], body.plan_id)
         except RuntimeError as exc:
             raise HTTPException(502, str(exc)) from exc
         except Exception as exc:
@@ -205,25 +252,23 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
         return {"ok": True}
 
     @app.get("/api/projects")
-    def list_projects(limit: int = Query(25, ge=1, le=50), offset: int = Query(0, ge=0)):
-        projects = store.list_projects(limit + 1, offset)
+    def list_projects(user: User, limit: int = Query(25, ge=1, le=50), offset: int = Query(0, ge=0)):
+        projects = store.list_projects(user["id"], limit + 1, offset)
         return {"projects": projects[:limit], "has_more": len(projects) > limit}
 
     @app.get("/api/projects/{project_id}")
-    def get_project(project_id: UUID):
-        result = store.get_project(str(project_id))
-        if result is None:
-            raise HTTPException(404, "Project not found.")
-        return result | {"prototype": store.get_prototype(str(project_id))}
+    def get_project(project_id: UUID, user: User):
+        return project_or_404(project_id, user) | {"prototype": store.get_prototype(str(project_id))}
 
     def provider():
         if app.state.research is None:
             raise HTTPException(503, NO_PROVIDER)
         return app.state.research
 
-    def project_or_404(project_id: UUID) -> dict:
+    def project_or_404(project_id: UUID, user: dict) -> dict:
+        """The project if it belongs to this account. Someone else's project is reported as missing."""
         project = store.get_project(str(project_id))
-        if project is None:
+        if project is None or project["user_id"] != user["id"]:
             raise HTTPException(404, "Project not found.")
         return project
 
@@ -241,8 +286,8 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
                                              checkpoints=settings.checkpoints, cancelled=cancelled))
 
     @app.get("/api/projects/{project_id}/prototype.zip")
-    def download_prototype(project_id: UUID):
-        project_or_404(project_id)
+    def download_prototype(project_id: UUID, user: User):
+        project_or_404(project_id, user)
         prototype = store.get_prototype(str(project_id))
         if not prototype or prototype['status'] != 'ready' or not prototype['site'].get('artifact'):
             raise HTTPException(404, "No source archive is available for this prototype.")
@@ -251,11 +296,9 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
                                  'X-Content-Type-Options': 'nosniff'})
 
     @app.post("/api/projects/{project_id}/prototype", status_code=202)
-    async def create_prototype(project_id: UUID, regenerate: bool = Query(False)):
+    async def create_prototype(project_id: UUID, user: User, regenerate: bool = Query(False)):
         key = str(project_id)
-        project = store.get_project(key)
-        if project is None:
-            raise HTTPException(404, "Project not found.")
+        project = project_or_404(project_id, user)
         if project["mode"] != settings.research_mode:
             raise HTTPException(409, "The project mode does not match the server mode.")
         existing = store.get_prototype(key)
@@ -294,10 +337,10 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
         return store.get_prototype(key)
 
     @app.post("/api/projects", status_code=202)
-    async def create_project(request: ProjectInput, response: Response):
+    async def create_project(request: ProjectInput, response: Response, user: User):
         provider()
         try:
-            project_id, run_id = store.create(request, settings.research_mode)
+            project_id, run_id = store.create(request, settings.research_mode, user["id"])
         except RunInProgress:
             raise HTTPException(409, "A research run is already in progress. Wait for it to finish.")
         start_run({"id": project_id, "run_id": run_id, "mode": settings.research_mode}, None)
@@ -307,10 +350,10 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
     # ---- orchestration: additive routes; the four MVP routes above are unchanged ----
 
     @app.get("/api/projects/{project_id}/map")
-    async def project_map(project_id: UUID):
+    async def project_map(project_id: UUID, user: User):
         """Target area and the Strategist's suggested areas, placed with OpenStreetMap when a geocoder is set.
         Competitor pins stay on `GET /api/projects/{id}`. Demo mode never geocodes (it opens no connection)."""
-        project = project_or_404(project_id)
+        project = project_or_404(project_id, user)
         plan = store.get_plan(project["id"])
         strategy = ((plan["structure"] if plan else {}).get("strategy")
                     or (store.stage(project["run_id"], "strategy") or {}).get("output") or {})
@@ -324,9 +367,9 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
         return {"location": location, "geocoding": geocoding, "target": target, "areas": areas}
 
     @app.get("/api/projects/{project_id}/orchestration")
-    def orchestration(project_id: UUID):
+    def orchestration(project_id: UUID, user: User):
         """Structured result: brief, outcome, stage records with skill/model provenance, latest analysis/strategy/plan."""
-        project = project_or_404(project_id)
+        project = project_or_404(project_id, user)
         plan = store.get_plan(project["id"])
         structure = plan["structure"] if plan else {}
         stages = [{key: row[key] for key in ("stage", "key", "skill", "skill_version", "skill_sha256", "model", "at")}
@@ -343,8 +386,8 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
             "monitor": monitor_view(project["id"]), "jobs": store.list_jobs(project["id"])[:10],
         }
 
-    def plan_or_404(project_id: UUID, revision: int | None) -> dict:
-        project = project_or_404(project_id)
+    def plan_or_404(project_id: UUID, revision: int | None, user: dict) -> dict:
+        project = project_or_404(project_id, user)
         plan = store.get_plan(project["id"], revision)
         if plan is None:
             raise HTTPException(404, "No launch plan is saved for this project." if revision is None
@@ -352,35 +395,35 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
         return plan
 
     @app.get("/api/projects/{project_id}/plan")
-    def get_plan(project_id: UUID, revision: int | None = Query(None, ge=1)):
+    def get_plan(project_id: UUID, user: User, revision: int | None = Query(None, ge=1)):
         """Latest launch plan (or `?revision=N`): Markdown plus revision metadata and provenance."""
-        plan = plan_or_404(project_id, revision)
+        plan = plan_or_404(project_id, revision, user)
         return {key: plan[key] for key in ("project_id", "revision", "trigger", "source_id", "change_summary",
                                            "created_at", "provenance", "markdown")} | {
             "review": plan["structure"].get("review"), "research_notes": plan["structure"].get("research_notes", [])}
 
     @app.get("/api/projects/{project_id}/plan.md")
-    def download_plan(project_id: UUID, revision: int | None = Query(None, ge=1)):
-        plan = plan_or_404(project_id, revision)
+    def download_plan(project_id: UUID, user: User, revision: int | None = Query(None, ge=1)):
+        plan = plan_or_404(project_id, revision, user)
         name = f"launch-plan-{str(project_id)[:8]}-r{plan['revision']}.md"
         return Response(plan["markdown"], media_type="text/markdown; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @app.get("/api/projects/{project_id}/plans")
-    def list_plans(project_id: UUID):
-        project = project_or_404(project_id)
+    def list_plans(project_id: UUID, user: User):
+        project = project_or_404(project_id, user)
         return {"revisions": store.list_plans(project["id"])}
 
     @app.get("/api/projects/{project_id}/changes")
-    def list_changes(project_id: UUID):
+    def list_changes(project_id: UUID, user: User):
         """Evidence history: every confirmed change and newly observed claim, with before/after facts."""
-        project = project_or_404(project_id)
+        project = project_or_404(project_id, user)
         return {"changes": store.evidence_changes(project["id"])}
 
     @app.post("/api/projects/{project_id}/resume", status_code=202)
-    async def resume(project_id: UUID):
+    async def resume(project_id: UUID, user: User):
         """Explicitly continue a stopped run. Finished stages are reused, never repeated."""
-        project = project_or_404(project_id)
+        project = project_or_404(project_id, user)
         if project["status"] == "running":
             raise HTTPException(409, "This run is already in progress.")
         if project["outcome"] == "needs_input":
@@ -391,8 +434,8 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
         return {"id": project["id"]}
 
     @app.post("/api/projects/{project_id}/clarify", status_code=202)
-    async def clarify(project_id: UUID, answers: Clarification):
-        project = project_or_404(project_id)
+    async def clarify(project_id: UUID, user: User, answers: Clarification):
+        project = project_or_404(project_id, user)
         if project["outcome"] != "needs_input":
             raise HTTPException(409, "This project is not waiting for clarification.")
         provider()
@@ -402,9 +445,9 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
         return {"id": project["id"]}
 
     @app.post("/api/projects/{project_id}/cancel", status_code=202)
-    async def cancel(project_id: UUID):
+    async def cancel(project_id: UUID, user: User):
         """Stop the active run or refresh job of this project. Saved evidence is kept."""
-        project = project_or_404(project_id)
+        project = project_or_404(project_id, user)
         ids = [project["run_id"]] + [job["id"] for job in store.list_jobs(project["id"]) if job["status"] == "running"]
         active = [key for key in ids if key in running]
         if not active:
@@ -423,22 +466,22 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
         }
 
     @app.get("/api/projects/{project_id}/monitor")
-    def get_monitor(project_id: UUID):
-        return monitor_view(project_or_404(project_id)["id"])
+    def get_monitor(project_id: UUID, user: User):
+        return monitor_view(project_or_404(project_id, user)["id"])
 
     @app.put("/api/projects/{project_id}/monitor")
-    def set_monitor(project_id: UUID, request: MonitorRequest):
+    def set_monitor(project_id: UUID, user: User, request: MonitorRequest):
         """Opt this project in or out. Nothing runs on a schedule unless SCHEDULER_ENABLED is also true."""
-        project = project_or_404(project_id)
+        project = project_or_404(project_id, user)
         for agent, enabled in (("watch", request.watch), ("upgrade", request.upgrade)):
             if enabled is not None:
                 store.set_monitor(project["id"], agent, enabled, now_plus(settings.interval(agent)))
         return monitor_view(project["id"])
 
     @app.post("/api/projects/{project_id}/jobs", status_code=202)
-    async def create_job(project_id: UUID, request: JobRequest, response: Response):
+    async def create_job(project_id: UUID, user: User, request: JobRequest, response: Response):
         """Manually trigger the Watcher or the Upgrader. One run or job per project at a time."""
-        project = project_or_404(project_id)
+        project = project_or_404(project_id, user)
         research = provider()
         if project["mode"] != settings.research_mode:
             raise HTTPException(409, f"This is a {project['mode']} project; the server is in {settings.research_mode} mode.")
@@ -453,25 +496,26 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
         return {"id": job_id}
 
     @app.get("/api/projects/{project_id}/jobs")
-    def list_jobs(project_id: UUID):
-        return {"jobs": store.list_jobs(project_or_404(project_id)["id"])}
+    def list_jobs(project_id: UUID, user: User):
+        return {"jobs": store.list_jobs(project_or_404(project_id, user)["id"])}
 
-    @app.get("/api/jobs/{job_id}")
-    def get_job(job_id: UUID):
+    def job_or_404(job_id: UUID, user: dict) -> dict:
         job = store.get_job(str(job_id))
-        if job is None:
+        if job is None or (store.get_project(job["project_id"]) or {}).get("user_id") != user["id"]:
             raise HTTPException(404, "Job not found.")
         return job
 
+    @app.get("/api/jobs/{job_id}")
+    def get_job(job_id: UUID, user: User):
+        return job_or_404(job_id, user)
+
     @app.post("/api/jobs/{job_id}/resume", status_code=202)
-    async def resume_job(job_id: UUID):
+    async def resume_job(job_id: UUID, user: User):
         """Explicitly resume an unfinished refresh using its saved evidence and stage results."""
-        job = store.get_job(str(job_id))
-        if job is None:
-            raise HTTPException(404, "Job not found.")
+        job = job_or_404(job_id, user)
         if job["status"] not in {"partial", "failed", "interrupted", "cancelled"} or job["revision"] is not None:
             raise HTTPException(409, "This job is running or already produced its result. Start a new job instead.")
-        project = project_or_404(UUID(job["project_id"]))
+        project = project_or_404(UUID(job["project_id"]), user)
         research = provider()
         if project["mode"] != settings.research_mode:
             raise HTTPException(409, f"This is a {project['mode']} project; the server is in {settings.research_mode} mode.")
@@ -486,15 +530,15 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
     # ---- project research chat ----
 
     @app.get("/api/projects/{project_id}/chat")
-    def get_chat(project_id: UUID):
+    def get_chat(project_id: UUID, user: User):
         """Saved chat history of this project (latest 50 messages)."""
-        project = project_or_404(project_id)
+        project = project_or_404(project_id, user)
         return {"messages": store.chat_messages(project["id"]), "busy": project["id"] in chatting}
 
     @app.post("/api/projects/{project_id}/chat")
-    async def post_chat(project_id: UUID, request: ChatRequest):
+    async def post_chat(project_id: UUID, user: User, request: ChatRequest):
         """Ask a question about this project. Saved data first; one bounded web fallback only if needed."""
-        project = project_or_404(project_id)
+        project = project_or_404(project_id, user)
         key = project["id"]
         done = store.chat_request(key, request.request_id)
         if len(done) == 2:
@@ -515,9 +559,9 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
             chatting.discard(key)
 
     @app.post("/api/projects/{project_id}/chat/{message_id}/plan")
-    def chat_to_plan(project_id: UUID, message_id: int):
+    def chat_to_plan(project_id: UUID, user: User, message_id: int):
         """Append a plan revision that adds this sourced answer as a supplemental note. Idempotent per answer."""
-        project = project_or_404(project_id)
+        project = project_or_404(project_id, user)
         try:
             revision, already = add_to_plan(store, project["id"], message_id)
         except PlanNoteError as error:
