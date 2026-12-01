@@ -1,5 +1,5 @@
-# FastAPI backend for a single always-on container (Render, Railway, Fly.io...). The frontend is
-# deployed separately on Vercel, which forwards /api/* here (frontend/vercel.json).
+# API-only container for the Vercel alternative (Render, Railway, Fly.io...). For Aiven Runtime use the
+# root Dockerfile, which also serves the website. Here Vercel forwards /api/* (frontend/vercel.json).
 FROM python:3.12-slim
 COPY --from=ghcr.io/astral-sh/uv:0.10.11 /uv /usr/local/bin/uv
 WORKDIR /app

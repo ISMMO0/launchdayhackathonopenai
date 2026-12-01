@@ -1,49 +1,56 @@
 # Deploying FirstLaunch
 
-Nothing here has been deployed yet. This is the checklist for the first deployment.
+Nothing is deployed yet. The Aiven database is ready: the tables (`pg-0001` to `pg-0003`) and the LangGraph checkpoint tables were created in `fieldwork-pg` (`defaultdb`).
+
+## Recommended: everything on Aiven (one container)
 
 ```
-Browser ──► Vercel (React build, frontend/)  ──/api/*──►  Backend container (backend/Dockerfile)  ──►  Aiven PostgreSQL
-                                                          FastAPI + agents, one process                (DATABASE_URL)
+Browser ──HTTPS──► Aiven Runtime app (Dockerfile at the repo root)  ──DATABASE_URL──►  Aiven for PostgreSQL (fieldwork-pg)
+                   React build + FastAPI + agents, one process, port 8000
 ```
 
-- **Frontend on Vercel.** Static Vite build. `frontend/vercel.json` forwards `/api/*` to the backend, so the browser only talks to the Vercel domain. Session cookies stay first-party and no CORS setup is needed.
-- **Backend on one always-on container** (Render, Railway, Fly.io or similar). Research runs take minutes and run in the background inside the API process, so the backend cannot run as Vercel serverless functions.
-- **Aiven PostgreSQL** holds all business data and LangGraph checkpoints.
+The root `Dockerfile` builds the React app and serves it from FastAPI together with the API. There is one HTTPS address, so cookies stay first-party and no proxy or CORS setup is needed. Aiven terminates TLS and forwards traffic to port 8000.
 
-## 1. Backend
+Steps in the Aiven console (project `fieldwork`):
 
-1. Create a web service from `backend/Dockerfile` (root directory `backend`). Use **one instance** with autoscaling off, on a plan that does not sleep.
-2. Set the environment variables below in the host's dashboard, never in the repository.
-3. Use `/api/config` as the health check path.
-4. On the first start, the tables are created in Aiven (`pg-0001_schema`, `pg-0002_accounts`, `pg-0003_usage`) and the checkpoint tables are set up.
+1. **Runtime → Deploy application → Deploy from GitHub.**
+   - Repository: `ISMMO0/launchdayhackathonopenai`, branch `main`.
+   - Manifest: select the root **`Dockerfile`**, not `backend/Dockerfile`.
+   - Port: **8000** (read from `EXPOSE`).
+   - Choose the app plan. The platform trial has ended, so this is paid; check the price before confirming.
+2. **Connected services → Connect service → `fieldwork-pg`**, with the variable name **`DATABASE_URL`**. Aiven then supplies the database address, so there is no password to copy.
+3. **Environment variables.** Mark keys as *secret*.
 
-| Variable | Value |
-| --- | --- |
-| `DATABASE_URL` | Aiven service URI, `postgresql://…?sslmode=require` |
-| `RESEARCH_MODE` | `live` |
-| `OPENAI_API_KEY` | Production key |
-| `CODEX_API_KEY`, `CODEX_MODEL` | For MVP website builds |
-| `PUBLIC_APP_URL` | The public **Vercel** URL, `https://…`. Mollie redirects there, and it also makes session cookies Secure. |
-| `MOLLIE_API_KEY` | `test_…` until live payments are reviewed; leave `MOLLIE_LOCAL_TEST_MODE` unset |
-| `GEOCODER_URL`, `GEOCODER_USER_AGENT` | Optional map lookups (Nominatim policy: identify the app and a contact) |
-| `RESEARCH_RUNS_PER_DAY`, `WEBSITE_BUILDS_PER_DAY`, `CHAT_MESSAGES_PER_HOUR`, `AUTH_ATTEMPTS_PER_15_MINUTES`, `MAX_ACTIVE_RUNS` | Optional; defaults 5, 3, 30, 10, 3 |
+   | Variable | Kind | Value |
+   | --- | --- | --- |
+   | `OPENAI_API_KEY` | secret | Production OpenAI key |
+   | `CODEX_API_KEY` | secret | For MVP website builds |
+   | `CODEX_MODEL` | variable | Same value as in your local `.env` |
+   | `MOLLIE_API_KEY` | secret | `test_…` until live payments are reviewed |
+   | `PUBLIC_APP_URL` | variable | The app's own `https://…` address from *Connection information*. Mollie redirects there, and it makes session cookies Secure. |
+   | `GEOCODER_URL`, `GEOCODER_USER_AGENT` | variable | Optional map lookups (Nominatim policy: identify the app and a contact) |
+   | `RESEARCH_RUNS_PER_DAY`, `WEBSITE_BUILDS_PER_DAY`, `CHAT_MESSAGES_PER_HOUR`, `AUTH_ATTEMPTS_PER_15_MINUTES`, `MAX_ACTIVE_RUNS` | variable | Optional; defaults 5, 3, 30, 10, 3 |
 
-## 2. Frontend
+   `RESEARCH_MODE=live` is already set in the image.
+4. Pushing to GitHub does **not** redeploy automatically. Use **Overview → Actions → Deploy latest commit**. Changing ports or variables redeploys the last deployed commit.
+5. Open the app's address, create your account, and run one live research, one chat question and one MVP build.
+6. In Mollie, a test checkout should return to `PUBLIC_APP_URL`, and the webhook `PUBLIC_APP_URL/api/billing/webhook` should reach the app.
 
-1. In `frontend/vercel.json`, replace `REPLACE-WITH-BACKEND-HOST` with the backend's host name, then commit.
-2. Import the repository in Vercel with root directory `frontend`. The framework, build command and output directory come from `vercel.json`. No environment variables are needed.
+Still to confirm on Aiven, because the Runtime docs don't say:
+- whether an app stays always on (research runs take minutes in the background);
+- request time limits;
+- the CPU and memory of each plan.
 
-## 3. After the first deploy
+Keep a **single replica**: chat locks, cancellation and the scheduler live in one process.
 
-- Create your account in the app.
-- To move old local projects, export them separately. A fresh Aiven database starts empty: SQLite projects are not copied, and `claim-projects` only assigns projects that are already in the database.
-- In the Mollie dashboard, check that a test checkout returns to the Vercel URL and that the webhook (`https://<vercel-url>/api/billing/webhook`, forwarded to the backend) reaches the server.
-- Run one live research, one chat question and one MVP build, then check the per-account limits.
+## Alternative: Vercel frontend + separate backend
+
+- `frontend/vercel.json` deploys the static site and forwards `/api/*` to a backend host. Replace `REPLACE-WITH-BACKEND-HOST` with that host.
+- `backend/Dockerfile` is an API-only container for Render, Railway or Fly.io. Use one always-on instance and the same variables as above, with `PUBLIC_APP_URL` set to the Vercel address.
 
 ## Known limits
 
-- **One backend process.** Running more instances would break the in-memory chat lock and cancellation, and would run the scheduler twice.
-- **Address-based throttling trusts `X-Forwarded-For`.** The Dockerfile starts uvicorn with `--forwarded-allow-ips '*'`. A client that reaches the backend host directly can forge its address. The per-email sign-in limit still applies. If the host supports it, accept traffic only from Vercel, or narrow `--forwarded-allow-ips`.
 - **Accounts are basic.** There is no email verification and no password reset yet.
+- **Address-based sign-in throttling trusts `X-Forwarded-For`** (uvicorn runs with `--forwarded-allow-ips '*'`). The per-email limit still applies.
 - **Plan limits are not enforced.** Quotas are the same for every account, whatever its Mollie plan.
+- **Old local projects don't follow.** SQLite projects are not copied to Aiven. `python -m launchday.cli claim-projects EMAIL` only assigns projects that are already in the database.
