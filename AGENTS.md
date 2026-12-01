@@ -20,8 +20,9 @@ Implemented:
 - LangGraph orchestration with persistent checkpoints, versioned agent skill files, launch-plan revisions with download, clarification, resume and cancel.
 - Watcher and Upgrader jobs (API, CLI, optional scheduler that is off by default and opt-in per project).
 - A project research chat at the bottom of each project page (see "Project research chat" below).
+- Email and password accounts (see "Accounts" below). Every project belongs to one account; nobody else can read or change it.
 
-Implemented in preview: Mollie Starter (€9/month) and Pro (€20/month) checkout cards, test-mode checkout, and subscription creation from verified webhooks. Not implemented: paid access, project quota enforcement, subscription cancellation, authentication/multi-user workspaces, voice, embeddings/vector search, a general-purpose chatbot (the chat only answers about one saved project), the MVP-building instruction output, UI for remaining new routes, or production deployment. Live payments and webhook delivery remain unverified.
+Implemented in preview: Mollie Starter (€9/month) and Pro (€20/month) checkout cards, test-mode checkout, and subscription creation from verified webhooks. Not implemented: paid access, project quota enforcement, subscription cancellation, team workspaces or shared projects, email verification or password reset, voice, embeddings/vector search, a general-purpose chatbot (the chat only answers about one saved project), the MVP-building instruction output, UI for remaining new routes, or production deployment. Live payments and webhook delivery remain unverified.
 
 ## Architecture and where to edit
 
@@ -60,7 +61,7 @@ One FastAPI process serves the built React app and JSON API. The browser polls p
 | `frontend/src/api.ts`, `styles.css` | API/types and styling |
 | `run-demo` | Install/build frontend, then start the backend explicitly in demo mode |
 
-API routes: `GET /api/config`, `GET /api/projects`, `GET /api/projects/{id}`, `POST /api/projects`, plus the additive orchestration, plan, job and monitor routes listed in docs/ORCHESTRATION.md, the chat routes below, and `GET /api/projects/{id}/map` (target area and suggested areas placed with the geocoder; demo mode never geocodes).
+API routes: `POST /api/auth/signup|login|logout`, `GET /api/auth/me`, `GET /api/config`, `GET /api/projects`, `GET /api/projects/{id}`, `POST /api/projects`, plus the additive orchestration, plan, job and monitor routes listed in docs/ORCHESTRATION.md, the chat routes below, and `GET /api/projects/{id}/map` (target area and suggested areas placed with the geocoder; demo mode never geocodes).
 
 ## Data and research rules
 
@@ -77,6 +78,14 @@ API routes: `GET /api/config`, `GET /api/projects`, `GET /api/projects/{id}`, `P
 - Change detection is decided in `Store.merge_finding`, never by model wording. Unreachable data is never a withdrawal; evidence and plan revisions are append-only.
 - Live map pins require optional geocoding of an eligible sourced address and an exact match. Respect geocoder/tile provider requirements and retain map attribution.
 - The Strategist may name up to three `areas` (physical businesses only), each citing fact IDs and listing what to verify on site. They are suggestions, not findings. The map route looks up the target location and each area with OpenStreetMap, searching areas only inside the target's bounding box, and caches results in `geocodes`. No footfall, rent or demographic data is collected.
+
+## Accounts
+
+- `backend/launchday/auth.py`: scrypt password hashes (standard library), opaque session tokens. Only a SHA-256 of each token is stored (`sessions`); the token is an HttpOnly, SameSite=Lax cookie (`firstlaunch_session`, 30 days), Secure when `PUBLIC_APP_URL` is HTTPS. Migration 0005 / postgres 0002 adds `users`, `sessions` and `projects.user_id`.
+- Every `/api` route needs a session except `config`, `auth/*`, `billing/plans` and the Mollie webhook; `tests/test_accounts.py` walks all routes to enforce this. Routes load projects and jobs through `project_or_404` / `job_or_404`, which report another account's project as missing (404).
+- Mollie checkout uses the signed-in account's email. Projects created before accounts keep `user_id` NULL and are hidden; `python -m launchday.cli claim-projects EMAIL` gives them to one account.
+- Frontend: `AuthPage.tsx` (sign in / create account) is shown until `GET /api/auth/me` succeeds; any 401 from `api()` returns to it. The top bar shows the account and a sign-out button.
+- Tests sign in through `tests/support.py` (`signed_in(app)`).
 
 ## Project research chat
 
@@ -123,7 +132,7 @@ npm --prefix frontend run typecheck
 npm --prefix frontend run build
 ```
 
-For frontend development, run FastAPI on port 8000 and `npm --prefix frontend run dev` in another terminal. See MVP.md for full live configuration. Keep the web app on loopback for local review; it has no application authentication. The resume, cancel, clarify, jobs, monitor and chat routes must be protected before any shared deployment.
+For frontend development, run FastAPI on port 8000 and `npm --prefix frontend run dev` in another terminal. See MVP.md for full live configuration. Keep the web app on loopback for local review until deployment is set up.
 
 ## Team workflow
 

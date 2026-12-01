@@ -9,6 +9,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from support import signed_in
 from openai import AsyncOpenAI
 from pydantic import ValidationError
 
@@ -204,7 +205,7 @@ async def test_brief_keeps_founder_values_and_never_invents(store):
 
 
 def test_clarification_flow_over_http(settings):
-    with TestClient(create_app(settings, research=Fake())) as client:
+    with signed_in(create_app(settings, research=Fake())) as client:
         created = client.post("/api/projects", json={"idea": "I want to open a coffee shop"})
         assert created.status_code == 202
         url = created.headers["Location"]
@@ -417,7 +418,7 @@ async def test_restart_and_resume_reuse_saved_stages_without_duplicate_writes(st
 def test_cancel_and_explicit_resume_over_http(settings):
     research = Fake()
     research.hold = 30
-    with TestClient(create_app(settings, research=research)) as client:
+    with signed_in(create_app(settings, research=research)) as client:
         url = client.post("/api/projects", json=COFFEE).headers["Location"]
         wait_for(client, url, lambda body: len(body["companies"]) == 3)
         assert client.post(f"{url}/cancel").status_code == 202
@@ -435,7 +436,7 @@ def test_cancel_and_explicit_resume_over_http(settings):
 # ---- API compatibility and plan export ----
 
 def test_http_demo_flow_plan_download_reload_and_history(settings):
-    with TestClient(create_app(settings, research=Fake())) as client:
+    with signed_in(create_app(settings, research=Fake())) as client:
         created = client.post("/api/projects", json=COFFEE)          # the MVP request shape is unchanged
         assert created.status_code == 202 and set(created.json()) == {"id"}
         url = created.headers["Location"]
@@ -464,7 +465,7 @@ def test_http_demo_flow_plan_download_reload_and_history(settings):
         assert client.post(f"{url}/jobs", json={"kind": "repair"}).status_code == 422
         assert client.put(f"{url}/monitor", json={"watch": True}).json()["watch"]["enabled"] is True
         body = client.get(url).json()
-    with TestClient(create_app(settings, research=Fake())) as client:       # reload: everything is persisted
+    with signed_in(create_app(settings, research=Fake())) as client:       # reload: everything is persisted
         assert client.get(url).json() == body
         assert client.get(f"{url}/plan.md").text == plan["markdown"]
         assert [r["revision"] for r in client.get(f"{url}/plans").json()["revisions"]] == [1]
@@ -631,7 +632,7 @@ async def test_scheduler_is_opt_in_claims_once_and_does_not_catch_up(store, sett
 
 
 def test_scheduler_does_not_start_unless_enabled(settings):
-    with TestClient(create_app(settings, research=Fake())) as client:
+    with signed_in(create_app(settings, research=Fake())) as client:
         assert client.get("/api/config").json()["scheduler_enabled"] is False
         assert client.get("/api/config").json()["mode"] == "demo"
 
@@ -675,7 +676,7 @@ def test_migration_preserves_existing_mvp_data(tmp_path, settings):
     assert project["analysis"]["gap"]["text"] == "Old gap" and project["plan"] is None and project["brief"] is None
     assert project["companies"][0]["facts"][0]["statement"] == "Old offer"
     assert store.request(project["id"]).location == "Paris"
-    with TestClient(create_app(settings, research=Fake())) as client:
+    with signed_in(create_app(settings, research=Fake())) as client:
         url = f"/api/projects/{project['id']}"
         assert client.get(url).json()["companies"][0]["name"] == "Old Co"
         assert client.get(f"{url}/plan").status_code == 404

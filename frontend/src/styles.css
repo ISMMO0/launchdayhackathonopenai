@@ -114,6 +114,56 @@ code { font-size: 0.92em; color: var(--saffron); }
 .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--ash); }
 .pulse.is-live { background: var(--analysis); box-shadow: 0 0 0 0 rgba(46, 211, 183, 0.6); animation: ping 1.6s var(--ease-out) infinite; }
 @keyframes ping { to { box-shadow: 0 0 0 8px rgba(46, 211, 183, 0); } }
+.account { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding-left: 12px; border-left: 1px solid var(--line); }
+.account-email { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ash); }
+.account-out {
+  display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 999px;
+  background: transparent; color: var(--silver); cursor: pointer; transition: color 0.2s, background 0.2s;
+}
+.account-out:hover { color: var(--ink); background: rgba(255, 255, 255, 0.07); }
+@media (max-width: 1180px) { .account-email { display: none; } .account { padding-left: 6px; } }
+
+/* Sign in */
+.auth-page { min-height: 100svh; display: flex; flex-direction: column; }
+.auth-topbar { gap: 16px; }
+.auth-stage {
+  position: relative; isolation: isolate; flex: 1; overflow: hidden;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center;
+  padding: 48px clamp(24px, 6vw, 96px);
+}
+.auth-brain { position: absolute; inset: 0 0 0 38%; z-index: -1; }
+.auth-brain .brain-canvas { position: absolute; inset: 0; }
+.auth-card { width: min(100%, 420px); }
+.auth-card h1 { font-size: clamp(32px, 4vw, 46px); line-height: 1.05; letter-spacing: -0.03em; }
+.auth-lede { margin-top: 14px; color: var(--silver); max-width: 38ch; }
+.auth-switch {
+  display: inline-flex; gap: 4px; margin: 28px 0 22px; padding: 4px;
+  border: 1px solid var(--line); border-radius: 999px; background: rgba(0, 0, 0, 0.5);
+}
+.auth-switch button {
+  min-height: 34px; padding: 0 16px; border: 0; border-radius: 999px; background: transparent;
+  color: var(--ash); font-size: 14px; cursor: pointer; transition: color 0.2s, background 0.2s;
+}
+.auth-switch button:hover { color: var(--ink); }
+.auth-switch button[aria-selected='true'] { color: var(--ink); background: rgba(255, 255, 255, 0.08); }
+.auth-form { display: grid; gap: 8px; }
+.auth-form label { margin-top: 8px; color: var(--silver); font-size: 13px; }
+.auth-form input {
+  min-height: 48px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 14px;
+  background: rgba(0, 0, 0, 0.6); color: var(--ink); transition: border-color 0.2s, background 0.2s;
+}
+.auth-form input::placeholder { color: var(--ash); }
+.auth-form input:hover { border-color: rgba(255, 255, 255, 0.28); }
+.auth-form input:focus-visible { outline: none; border-color: var(--iris); background: rgba(128, 82, 255, 0.06); }
+.auth-hint { color: var(--ash); font-size: 13px; }
+.auth-error { margin-top: 6px; color: var(--danger); font-size: 14px; }
+.auth-submit { margin-top: 18px; width: 100%; }
+@media (max-width: 860px) {
+  .auth-stage { grid-template-columns: 1fr; align-content: start; padding: 32px 16px 48px; }
+  .auth-brain { inset: 0; opacity: 0.35; }
+  .auth-card { margin: 0 auto; }
+}
+
 .banner-error {
   display: flex; gap: 14px; align-items: center; justify-content: center; padding: 10px 24px;
   color: var(--danger); background: rgba(255, 122, 122, 0.08); font-size: 14px;
@@ -669,9 +719,6 @@ span.logo-mark { background: linear-gradient(135deg, var(--iris), #15846e); colo
 .billing-eyebrow { color: var(--analysis); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
 .billing-intro h2 { margin-top: 10px; font-size: clamp(1.8rem, 3.4vw, 2.6rem); letter-spacing: -0.035em; line-height: 1.1; }
 .billing-intro p { margin-top: 10px; color: var(--silver); font-size: 15px; }
-.billing-email-label { display: block; margin: 24px 0 8px; color: var(--silver); font-size: 13px; }
-.billing-email { width: min(100%, 420px); min-height: 44px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: rgba(255,255,255,0.035); color: var(--ink); font: inherit; }
-.billing-email::placeholder { color: var(--ash); }
 .billing-plans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: 24px; }
 .billing-plan { display: flex; flex-direction: column; align-items: flex-start; min-height: 270px; padding: 26px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: rgba(255,255,255,0.025); transition: border-color 0.2s, transform 0.25s var(--ease-out), background 0.2s; }
 .billing-plan-heading { display: flex; align-items: center; gap: 10px; }
@@ -701,7 +748,6 @@ span.logo-mark { background: linear-gradient(135deg, var(--iris), #15846e); colo
 .plans-return svg { flex-shrink: 0; color: var(--analysis); }
 .plans-off { border-color: rgba(255, 184, 41, 0.4); background: rgba(255, 184, 41, 0.08); }
 .plans-page .billing-section { width: 100%; padding: 0; border-top: 0; }
-.plans-page .billing-email-label { margin-top: 0; }
 @media (max-width: 980px) { .plans-page { width: calc(100% - 32px); } }
 
 /* Liquid-metal hover ring (LiquidMetal.tsx) replaces the purple outline on cards */

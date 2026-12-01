@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from support import signed_in
 from openai import AsyncOpenAI
 from pydantic import SecretStr
 
@@ -108,7 +109,7 @@ def test_geocode_requires_sourced_precise_address_and_provider_match():
 def test_live_missing_key_never_switches_to_demo(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     settings = Settings(_env_file=None, research_mode="live", research_db=tmp_path / "research.db")
-    with TestClient(create_app(settings)) as client:
+    with signed_in(create_app(settings)) as client:
         config = client.get("/api/config").json()
         assert config["mode"] == "live"
         assert config["live_configured"] is False
@@ -120,7 +121,7 @@ def test_live_missing_key_never_switches_to_demo(tmp_path, monkeypatch):
 
 def test_demo_is_explicit_and_survives_app_restart(tmp_path):
     settings = Settings(_env_file=None, research_mode="demo", research_db=tmp_path / "research.db")
-    with TestClient(create_app(settings)) as client:
+    with signed_in(create_app(settings)) as client:
         assert client.get("/api/config").json()["mode"] == "demo"
         running = client.post("/api/projects", json=PROJECT)
         assert running.status_code == 202
@@ -140,7 +141,7 @@ def test_demo_is_explicit_and_survives_app_restart(tmp_path):
         assert all(fact["source"]["retrieved_at"] is None
                    for company in result["companies"] for fact in company["facts"])
         assert all(fact["kind"] != "price" for company in result["companies"] for fact in company["facts"])
-    with TestClient(create_app(settings)) as client:
+    with signed_in(create_app(settings)) as client:
         assert client.get(url).json() == result
         assert client.get("/api/projects").json()["projects"][0]["id"] == result["id"]
 
@@ -172,11 +173,11 @@ def test_prototype_starts_once_and_survives_restart(tmp_path, monkeypatch, mode)
         monkeypatch.setattr("launchday.main.demo_prototype", builder)
     else:
         monkeypatch.setattr(CodexBuilder, "build", builder)
-    with TestClient(create_app(settings)) as client:
+    with signed_in(create_app(settings)) as client:
         config = client.get("/api/config").json()
         assert config["codex_configured"] == (mode == "live")
         assert config["live_configured"] is False
-        project_id, run_id = store.create(ProjectInput(**PROJECT), mode)
+        project_id, run_id = store.create(ProjectInput(**PROJECT), mode, client.user_id)
         url = f"/api/projects/{project_id}"
         assert client.post(url + "/prototype").status_code == 409
         source = Source(url="https://example.com/", method="demo_fixture")
@@ -199,7 +200,7 @@ def test_prototype_starts_once_and_survives_restart(tmp_path, monkeypatch, mode)
         assert prototype["status"] == "ready"
         assert prototype["site"]["name"] == "Design Room"
         assert prototype["site"]["landing"]["overview"]["title"] == "Intro workshop"
-    with TestClient(create_app(settings)) as client:
+    with signed_in(create_app(settings)) as client:
         assert client.get(url).json()["prototype"] == prototype
         assert client.post(url + "/prototype").json() == prototype
     builder.assert_awaited_once()
@@ -242,7 +243,7 @@ def test_restart_marks_interrupted_and_does_not_rerun(tmp_path):
     store.initialize()
     project, _ = store.create(ProjectInput(**PROJECT), "live")
     settings = Settings(_env_file=None, research_mode="demo", research_db=path)
-    with TestClient(create_app(settings)) as client:
+    with signed_in(create_app(settings)) as client:
         result = client.get(f"/api/projects/{project}").json()
         assert result["status"] == "interrupted"
         assert result["mode"] == "live"

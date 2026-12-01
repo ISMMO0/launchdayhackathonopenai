@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { api, readableError } from './api'
-import type { Config, Project, ProjectPage, ProjectSummary } from './api'
+import { LogOut } from 'lucide-react'
+import { api, readableError, SIGNED_OUT } from './api'
+import type { Account, Config, Project, ProjectPage, ProjectSummary } from './api'
+import { AuthPage } from './AuthPage'
 import { Dashboard } from './Dashboard'
 import { Library } from './Library'
 import { ProjectPage as ProjectView } from './ProjectPage'
@@ -20,7 +22,7 @@ function currentRoute(): Route {
   return { page: 'dashboard', id: location.hash.match(/^#\/projects\/([^/]+)$/)?.[1] ?? null }
 }
 
-function App() {
+function App({ account, onSignOut }: { account: Account; onSignOut: () => void }) {
   const [route, setRoute] = useState(currentRoute)
   const id = route.page === 'dashboard' || route.page === 'project' ? route.id : null
   const [config, setConfig] = useState<Config | null>(null)
@@ -134,6 +136,12 @@ function App() {
           {running ? 'Agents working' : 'Agents on standby'}
           {config && <span className="mode-badge">{config.mode === 'demo' ? 'Demo data' : 'Live research'}</span>}
           <PoweredBy />
+          <span className="account" title={account.email}>
+            <span className="account-email">{account.email}</span>
+            <button className="account-out" type="button" onClick={onSignOut} aria-label="Sign out" title="Sign out">
+              <LogOut size={16} aria-hidden="true" />
+            </button>
+          </span>
         </div>
       </header>
       {errors.length > 0 && (
@@ -160,4 +168,25 @@ function App() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+/** Checks the session once, then shows the sign-in page or the app. The app remounts for each account. */
+function Root() {
+  const [account, setAccount] = useState<Account | null | undefined>(undefined)
+
+  useEffect(() => {
+    api<Account>('/auth/me').then(setAccount).catch(() => setAccount(null))
+    const signedOut = () => setAccount(null)
+    window.addEventListener(SIGNED_OUT, signedOut)
+    return () => window.removeEventListener(SIGNED_OUT, signedOut)
+  }, [])
+
+  async function signOut() {
+    await api('/auth/logout', { method: 'POST' }).catch(() => undefined)
+    setAccount(null)
+  }
+
+  if (account === undefined) return <p className="library-state page-loading" role="status">Loading…</p>
+  if (account === null) return <AuthPage onSignedIn={setAccount} />
+  return <App key={account.id} account={account} onSignOut={signOut} />
+}
+
+createRoot(document.getElementById('root')!).render(<Root />)

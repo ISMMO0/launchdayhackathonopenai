@@ -76,6 +76,11 @@ class Settings(BaseSettings):
         return bool(api_key and self.public_app_url.strip())
 
     @property
+    def secure_cookies(self) -> bool:
+        """Session cookies are HTTPS-only once the app has a public HTTPS address."""
+        return self.public_app_url.strip().startswith("https://")
+
+    @property
     def live_configured(self) -> bool:
         return bool(self.openai_api_key.get_secret_value().strip())
 

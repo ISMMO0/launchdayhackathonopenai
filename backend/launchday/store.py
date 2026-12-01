@@ -15,7 +15,7 @@ from .prototype import PrototypeSite
 
 MIGRATIONS = Path(__file__).with_name("migrations")
 SUMMARY = """
-SELECT p.id, p.idea, p.location, p.created_at, r.id AS run_id, r.mode, r.status, r.started_at, r.finished_at, r.message
+SELECT p.id, p.user_id, p.idea, p.location, p.created_at, r.id AS run_id, r.mode, r.status, r.started_at, r.finished_at, r.message
 FROM projects AS p JOIN runs AS r ON r.project_id = p.id
 """
 INTERRUPTED = "The server stopped during research. Saved findings are available."
@@ -30,6 +30,10 @@ class RunInProgress(Exception):
 
 
 class JobInProgress(Exception):
+    pass
+
+
+class EmailTaken(Exception):
     pass
 
 
@@ -238,13 +242,13 @@ class Store:
             return [dict(row) | {"output": _json(row["output"])} for row in db.execute(
                 "SELECT * FROM run_stages WHERE run_id = ? ORDER BY at, stage, key", (run_id,))]
 
-    def create(self, request: ProjectInput, mode: Mode) -> tuple[str, str]:
+    def create(self, request: ProjectInput, mode: Mode, user_id: str | None = None) -> tuple[str, str]:
         project_id, run_id, timestamp = str(uuid4()), str(uuid4()), now().isoformat()
         with self.connect(write=True) as db:
             if db.execute("SELECT 1 FROM runs WHERE status = 'running'").fetchone():
                 raise RunInProgress
-            db.execute("INSERT INTO projects (id, idea, location, created_at, request) VALUES (?, ?, ?, ?, ?)",
-                       (project_id, request.idea, request.location or "", timestamp, request.model_dump_json()))
+            db.execute("INSERT INTO projects (id, idea, location, created_at, request, user_id) VALUES (?, ?, ?, ?, ?, ?)",
+                       (project_id, request.idea, request.location or "", timestamp, request.model_dump_json(), user_id))
             db.execute(
                 "INSERT INTO runs (id, project_id, mode, status, started_at) VALUES (?, ?, ?, 'running', ?)",
                 (run_id, project_id, mode, timestamp),
@@ -770,10 +774,12 @@ f"""SELECT revision, {PLAN_TRIGGER}, source_id, change_summary, created_at, leng
                 ("ready" if site else "failed", json.dumps(site) if isinstance(site, dict) else site.model_dump_json() if site else None, project_id),
             )
 
-    def list_projects(self, limit: int = 25, offset: int = 0) -> list[dict]:
+    def list_projects(self, user_id: str, limit: int = 25, offset: int = 0) -> list[dict]:
+        """One account's projects, newest first."""
         with self.connect() as db:
             return [dict(row) for row in db.execute(
-                SUMMARY + " ORDER BY p.created_at DESC, p.id DESC LIMIT ? OFFSET ?", (limit, offset),
+                SUMMARY + " WHERE p.user_id = ? ORDER BY p.created_at DESC, p.id DESC LIMIT ? OFFSET ?",
+                (user_id, limit, offset),
             )]
 
     def get_project(self, project_id: str) -> dict | None:
@@ -823,6 +829,45 @@ f"""SELECT revision, {PLAN_TRIGGER}, change_summary, created_at FROM plan_revisi
             "source": {"url": row["source_url"], "title": row["source_title"],
                        "method": row["source_method"], "retrieved_at": row["retrieved_at"]},
         }
+
+    # ---- accounts and sessions ----
+
+    def create_user(self, email: str, password_hash: str) -> dict:
+        user = {"id": str(uuid4()), "email": email, "created_at": now().isoformat()}
+        with self.connect(write=True) as db:
+            if db.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
+                raise EmailTaken
+            db.execute("INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)",
+                       (user["id"], email, password_hash, user["created_at"]))
+        return user
+
+    def user_by_email(self, email: str) -> dict | None:
+        with self.connect() as db:
+            row = db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+            return dict(row) if row else None
+
+    def create_session(self, user_id: str, token_hash: str, expires_at: datetime) -> None:
+        with self.connect(write=True) as db:
+            db.execute("DELETE FROM sessions WHERE user_id = ? AND expires_at < ?", (user_id, now().isoformat()))
+            db.execute("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+                       (token_hash, user_id, now().isoformat(), expires_at.isoformat()))
+
+    def session_user(self, token_hash: str) -> dict | None:
+        """The account of an unexpired session, without its password hash."""
+        with self.connect() as db:
+            row = db.execute(
+                """SELECT u.id, u.email, u.created_at FROM sessions s JOIN users u ON u.id = s.user_id
+                WHERE s.token_hash = ? AND s.expires_at > ?""", (token_hash, now().isoformat())).fetchone()
+            return dict(row) if row else None
+
+    def delete_session(self, token_hash: str) -> None:
+        with self.connect(write=True) as db:
+            db.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+
+    def claim_projects(self, user_id: str) -> int:
+        """Give every project without an owner (made before accounts existed) to this account."""
+        with self.connect(write=True) as db:
+            return db.execute("UPDATE projects SET user_id = ? WHERE user_id IS NULL", (user_id,)).rowcount
 
     def get_geocode(self, cache_key: str) -> tuple[bool, Pin | None]:
         with self.connect() as db:

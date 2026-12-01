@@ -161,7 +161,7 @@ FirstLaunch is a hackathon MVP with real integrations and explicit boundaries:
 - **Storage:** SQLite by default. With `DATABASE_URL`, all business data and checkpoints use PostgreSQL; this was tested on a local PostgreSQL, not yet against Aiven.
 - **Generated output:** a standalone landing page with local demonstration interactions; authentication, real email collection, payments inside generated sites, and full application backends need separate implementation.
 - **Payments:** Mollie checkout and webhook handling are integrated. Paid-access enforcement, customer quotas, and cancellation are not implemented; plan cards describe the intended offers.
-- **Operations:** the app assumes one API process and has no multi-user authentication. Keep it on loopback for local use until deployment controls are added.
+- **Operations:** the app assumes one API process. Accounts are email and password, with each project private to its owner; there is no email verification or password reset yet.
 - **Quality:** source validation and automated tests do not guarantee factual accuracy, visual quality, or every live provider configuration. Review the evidence and generated code before publishing.
 
 ## Development and documentation

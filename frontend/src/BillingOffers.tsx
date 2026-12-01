@@ -7,7 +7,6 @@ import type { BillingPlan } from './api'
 export const CHECKOUT_KEY = 'fieldwork.checkoutPlan'
 
 export function BillingOffers({ plans, intro = true, configured = true }: { plans: BillingPlan[]; intro?: boolean; configured?: boolean }) {
-  const [email, setEmail] = useState('')
   const [pending, setPending] = useState('')
   const [error, setError] = useState('')
 
@@ -18,7 +17,7 @@ export function BillingOffers({ plans, intro = true, configured = true }: { plan
       const result = await api<{ checkout_url: string }>('/billing/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, plan_id: plan.id }),
+        body: JSON.stringify({ plan_id: plan.id }),
       })
       try { sessionStorage.setItem(CHECKOUT_KEY, plan.name) } catch { /* The return note is optional. */ }
       window.location.assign(result.checkout_url)
@@ -35,11 +34,6 @@ export function BillingOffers({ plans, intro = true, configured = true }: { plan
         <h2 id="billing-title">Choose a monthly plan</h2>
         <p>Your first complete project is free. Pick a plan for your next projects.</p>
       </div>}
-
-      <label className="billing-email-label" htmlFor="billing-email">Email for your Mollie checkout</label>
-      <input className="billing-email" id="billing-email" type="email" value={email}
-        onChange={event => setEmail(event.target.value)} autoComplete="email" required maxLength={254}
-        placeholder="you@example.com" />
 
       <div className="billing-plans">
         {plans.map(plan => (
@@ -59,7 +53,7 @@ export function BillingOffers({ plans, intro = true, configured = true }: { plan
               {plan.features.map(feature => <li key={feature}>{feature}</li>)}
             </ul>
             <button className="primary billing-action" type="button"
-              disabled={!configured || Boolean(pending) || !email.trim()}
+              disabled={!configured || Boolean(pending)}
               onClick={() => void checkout(plan)}>
               {pending === plan.id ? 'Opening checkout…' : 'Choose ' + plan.name}
               <ArrowRight size={17} aria-hidden="true" />
@@ -69,6 +63,7 @@ export function BillingOffers({ plans, intro = true, configured = true }: { plan
       </div>
 
       {error && <p className="banner-error" role="alert">{error}</p>}
+      <p className="billing-note">Checkout uses your account email.</p>
       <p className="billing-note">The first monthly payment is due at checkout. The recurring plan starts the following month.</p>
       <p className="billing-note billing-cost-note">Pro has no fixed project-count cap. Every research run and landing-page build still uses external research and generation resources.</p>
       <p className="billing-powered">Powered by <strong>Mollie</strong></p>

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import pytest
 from fastapi.testclient import TestClient
+from support import signed_in
 from launchday import website_design
 from launchday.config import STAGE_BUDGETS, Settings
 from launchday.main import create_app
@@ -98,9 +99,9 @@ def test_build_brief_contains_latest_plan_and_notes():
 
 def test_archive_endpoint_preserves_existing_prototypes(tmp_path):
     settings = Settings(_env_file=None, research_mode='demo', research_db=tmp_path / 'research.db')
-    with TestClient(create_app(settings)) as client:
+    with signed_in(create_app(settings)) as client:
         store = Store(settings.research_db)
-        project, _ = store.create(ProjectInput(idea='Coffee shop', location='Paris'), 'demo')
+        project, _ = store.create(ProjectInput(idea='Coffee shop', location='Paris'), 'demo', client.user_id)
         assert client.get(f'/api/projects/{project}/prototype.zip').status_code == 404
         store.start_prototype(project)
         old = PrototypeSite.model_validate({k: v for k, v in SITE.items() if k != 'source'})
@@ -145,7 +146,7 @@ def test_explicit_rebuild_receives_latest_plan_and_restores_ready_site_on_failur
         db.execute("UPDATE runs SET mode='live' WHERE id=?", (run_id,))
     app = create_app(settings, research=Fake())
     builder = SimpleNamespace(build=AsyncMock(side_effect=ValueError('invalid generated output')))
-    with TestClient(app) as client:
+    with signed_in(app) as client:
         app.state.codex_builder = builder
         assert client.post(f'/api/projects/{project}/prototype').json()['status'] == 'ready'
         builder.build.assert_not_awaited()

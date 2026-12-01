@@ -51,9 +51,15 @@ class ProjectInput(BaseModel):
 
 
 class CheckoutInput(BaseModel):
+    """The checkout uses the signed-in account's email."""
+    model_config = ConfigDict(extra="forbid")
+    plan_id: Literal["starter", "pro"]
+
+
+class AuthInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=3, max_length=254)
-    plan_id: Literal["starter", "pro"]
+    password: str = Field(min_length=8, max_length=128)
 
 
 class ModelOutput(BaseModel):
