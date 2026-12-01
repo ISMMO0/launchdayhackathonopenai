@@ -114,7 +114,7 @@ FirstLaunch runs as a small Python service serving a React application. LangGrap
 | API and orchestration | Python, FastAPI, LangGraph, Pydantic |
 | AI research and reasoning | OpenAI Responses API, hosted web search, structured outputs |
 | Website generation | OpenAI Codex through the Agents API; portable Markdown design skills |
-| Business-data storage | SQLite with versioned migrations |
+| Business-data storage | SQLite by default; PostgreSQL (including Aiven) with `DATABASE_URL` |
 | Workflow checkpoints | SQLite by default; optional PostgreSQL connection, including Aiven |
 | Payments | Mollie checkout and subscription-webhook integration |
 
@@ -148,7 +148,8 @@ uv run --directory backend --locked uvicorn launchday.main:app --host 127.0.0.1 
 | `CODEX_API_KEY` | Codex website-generation sessions. |
 | `CODEX_MODEL` | Model used for website generation. |
 | `OPENAI_WEBSITE_DESIGN_MODEL` | Model used to prepare the creative brief. |
-| `CHECKPOINT_DATABASE_URL` | Optional PostgreSQL/Aiven URL for workflow checkpoints. |
+| `DATABASE_URL` | Optional PostgreSQL/Aiven URL for all business data (and checkpoints). |
+| `CHECKPOINT_DATABASE_URL` | Optional PostgreSQL/Aiven URL for workflow checkpoints only. |
 | `MOLLIE_API_KEY` | Optional Mollie integration; use a test key during development. |
 
 Keep credentials in the ignored `backend/.env`; restart the server after changing them. Individual research models, map settings, database paths, and billing options are documented in [MVP.md](MVP.md) and [AGENTS.md](AGENTS.md).
@@ -157,7 +158,7 @@ Keep credentials in the ignored `backend/.env`; restart the server after changin
 
 FirstLaunch is a hackathon MVP with real integrations and explicit boundaries:
 
-- **Storage:** business data currently remains in SQLite. The optional Aiven/PostgreSQL connection is for LangGraph checkpoints, not all project storage.
+- **Storage:** SQLite by default. With `DATABASE_URL`, all business data and checkpoints use PostgreSQL; this was tested on a local PostgreSQL, not yet against Aiven.
 - **Generated output:** a standalone landing page with local demonstration interactions; authentication, real email collection, payments inside generated sites, and full application backends need separate implementation.
 - **Payments:** Mollie checkout and webhook handling are integrated. Paid-access enforcement, customer quotas, and cancellation are not implemented; plan cards describe the intended offers.
 - **Operations:** the app assumes one API process and has no multi-user authentication. Keep it on loopback for local use until deployment controls are added.

@@ -68,7 +68,7 @@ In demo mode the chat is offline: answers come from the fictional fixtures and n
 
 The MVP uses one API process with one SQLite database and a WAL. Progress and findings are committed before the API returns them. The browser polls only while it has an active run to follow. On shutdown or after a restart, unfinished runs are marked interrupted and any saved findings stay available. Starting another run is an explicit user action.
 
-For PostgreSQL, create versioned migrations from the current schema, preserve project and run UUIDs and fact/event IDs, and backfill projects, runs, companies, links, facts and events in foreign-key order. Convert embedded provenance and analysis to JSONB, reset identity sequences, and preserve unique normalized company domains. Port the transaction that admits one active run to a PostgreSQL row or advisory lock, then verify API behavior against the migrated data before switching both clients.
+To use PostgreSQL (for example Aiven) instead, set `DATABASE_URL` to its service URI. The tables are created on first start, and the database starts empty: existing SQLite projects are not copied. See the storage section of docs/ORCHESTRATION.md.
 
 ## Orchestration upgrade (backend)
 

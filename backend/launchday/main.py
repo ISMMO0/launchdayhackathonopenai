@@ -72,7 +72,7 @@ def now_plus(seconds: int):
 def create_app(settings: Settings | None = None, research=None, chat=None) -> FastAPI:
     """`research` injects a provider (tests); otherwise the mode decides between demo and live."""
     settings = settings or Settings()
-    store = Store(settings.research_db)
+    store = Store(settings.database)
     geocoder = Geocoder(settings, store)      # shared, so research and the map respect one rate limit
     billing = BillingService(store, settings)
     tasks: set[asyncio.Task] = set()
@@ -139,6 +139,7 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             store.mark_interrupted()
+            store.close()
             if client:
                 await client.close()
             if codex_client:

@@ -34,6 +34,9 @@ class Settings(BaseSettings):
 
     research_mode: Literal["demo", "live"] = "live"
     research_db: Path = BACKEND / ".data" / "research.sqlite3"
+    # Business data. Empty: the SQLite file above. A postgresql:// URL (for example an Aiven service URI
+    # with sslmode=require) stores projects, findings, plans and chat in PostgreSQL instead.
+    database_url: SecretStr = SecretStr("")
     openai_api_key: SecretStr = SecretStr("")
     openai_scout_model: str = "gpt-5.4-mini"
     openai_research_model: str = "gpt-5.4-mini"
@@ -44,8 +47,8 @@ class Settings(BaseSettings):
     openai_website_design_model: str = "gpt-5.4-mini"
     openai_chat_model: str = "gpt-5.4-mini"
     chat_cache_ttl_seconds: int = Field(86400, ge=0, le=7 * 86400)
-    # LangGraph checkpoints. Empty: a SQLite file beside the research database. A postgresql:// URL
-    # (for example an Aiven service URI with sslmode=require) selects the PostgreSQL checkpointer.
+    # LangGraph checkpoints. Empty: DATABASE_URL when that is PostgreSQL, else a SQLite file beside the
+    # research database. A postgresql:// URL selects the PostgreSQL checkpointer.
     checkpoint_database_url: SecretStr = SecretStr("")
     # Scheduled refresh is off unless enabled here AND opted in per project.
     scheduler_enabled: bool = False
@@ -77,9 +80,18 @@ class Settings(BaseSettings):
         return bool(self.openai_api_key.get_secret_value().strip())
 
     @property
+    def database(self) -> Path | str:
+        """What Store opens: the PostgreSQL URL when one is set, otherwise the SQLite file."""
+        url = self.database_url.get_secret_value().strip()
+        return url if url.startswith(("postgres://", "postgresql://")) else self.research_db
+
+    @property
     def checkpoints(self) -> str:
-        return self.checkpoint_database_url.get_secret_value().strip() or str(
-            self.research_db.with_name(self.research_db.name + ".checkpoints"))
+        if url := self.checkpoint_database_url.get_secret_value().strip():
+            return url
+        if isinstance(self.database, str):
+            return self.database
+        return str(self.research_db.with_name(self.research_db.name + ".checkpoints"))
 
     def interval(self, agent: str) -> int:
         return self.watcher_interval_seconds if agent == "watch" else self.upgrader_interval_seconds

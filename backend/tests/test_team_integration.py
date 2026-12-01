@@ -1,3 +1,4 @@
+import pytest
 """Regression coverage for combining orchestration and prototype branches."""
 import sqlite3
 from pathlib import Path
@@ -10,6 +11,7 @@ from launchday.models import ProjectInput
 from launchday.store import Store
 
 
+@pytest.mark.sqlite_only
 def test_orchestration_database_gains_prototypes_without_data_loss(tmp_path):
     path = tmp_path / "research.db"
     migrations = Path(__file__).parents[1] / "launchday" / "migrations"

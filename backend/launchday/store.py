@@ -51,13 +51,75 @@ def _json(value: str | None):
     return json.loads(value) if value else None
 
 
+def is_postgres(target: object) -> bool:
+    return isinstance(target, str) and target.startswith(("postgres://", "postgresql://"))
+
+
+class PgRow(tuple):
+    """A Postgres row with sqlite3.Row's interface: access by index or column name, and dict(row)."""
+    names: tuple[str, ...] = ()
+
+    def __getitem__(self, key):
+        return tuple.__getitem__(self, self.names.index(key) if isinstance(key, str) else key)
+
+    def keys(self) -> list[str]:
+        return list(self.names)
+
+
+def _pg_rows(cursor):
+    names = tuple(column.name for column in cursor.description or ())
+
+    def make(values):
+        row = PgRow(values)
+        row.names = names
+        return row
+    return make
+
+
+class PgConnection:
+    """The subset of sqlite3.Connection the store uses, over psycopg.
+
+    Queries are written once, in SQLite syntax: `?` placeholders become `%s` and INSERT OR IGNORE
+    becomes ON CONFLICT DO NOTHING. Everything else in the store's SQL is valid in both databases.
+    """
+
+    def __init__(self, connection):
+        self.connection = connection
+
+    def execute(self, sql: str, params: tuple | list = ()):
+        sql = sql.replace("%", "%%").replace("?", "%s")
+        if sql.lstrip().startswith("INSERT OR IGNORE"):
+            sql = sql.replace("INSERT OR IGNORE", "INSERT", 1) + " ON CONFLICT DO NOTHING"
+        return self.connection.execute(sql, tuple(params))
+
+
 class Store:
-    def __init__(self, path: Path, *, read_only: bool = False):
-        self.path = path.resolve()
+    """Business data in SQLite (a file path, the default) or PostgreSQL (a postgresql:// URL, e.g. Aiven)."""
+
+    def __init__(self, target: Path | str, *, read_only: bool = False):
+        self.postgres = is_postgres(target)
+        self.url = target if self.postgres else None
+        self.path = None if self.postgres else Path(target).resolve()
         self.read_only = read_only
+        self.pool = None
+
+    def _pool(self):
+        if self.pool is None:
+            from psycopg_pool import ConnectionPool
+            self.pool = ConnectionPool(self.url, min_size=1, max_size=10, open=True,
+                                       kwargs={"row_factory": _pg_rows, "autocommit": False})
+        return self.pool
 
     @contextmanager
     def connect(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
+        if self.postgres:
+            with self._pool().connection() as connection:
+                # A write transaction takes one shared lock, like SQLite's BEGIN IMMEDIATE: checks such
+                # as "no other run is active" and the insert that follows cannot interleave.
+                if write:
+                    connection.execute("SELECT pg_advisory_xact_lock(7210414)")
+                yield PgConnection(connection)  # the pool commits on success and rolls back on error
+            return
         uri = self.path.as_uri() + ("?mode=ro" if self.read_only else "")
         db = sqlite3.connect(uri, uri=True, timeout=5)
         db.row_factory = sqlite3.Row
@@ -72,15 +134,23 @@ class Store:
         finally:
             db.close()
 
+    def close(self) -> None:
+        if self.pool is not None:
+            self.pool.close()
+            self.pool = None
+
     def initialize(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.connect() as db:
-            db.commit()
-            db.execute("PRAGMA journal_mode = WAL")
+        if not self.postgres:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.connect() as db:
+                db.commit()
+                db.execute("PRAGMA journal_mode = WAL")
         self.migrate()
 
     def migrate(self) -> list[str]:
         """Apply versioned SQL files once each, in order. 0001 is the MVP schema and is a no-op on an MVP database."""
+        if self.postgres:
+            return self._migrate_postgres()
         applied = []
         for path in sorted(MIGRATIONS.glob("[0-9]*.sql")):
             db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
@@ -102,6 +172,20 @@ class Store:
                 applied.append(path.stem)
             finally:
                 db.close()
+        return applied
+
+    def _migrate_postgres(self) -> list[str]:
+        """PostgreSQL has its own numbered files (migrations/postgres), applied once each under one lock."""
+        applied = []
+        with self.connect(write=True) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)")
+            for path in sorted((MIGRATIONS / "postgres").glob("[0-9]*.sql")):
+                version = "pg-" + path.stem
+                if db.execute("SELECT 1 FROM schema_migrations WHERE version = ?", (version,)).fetchone():
+                    continue
+                db.connection.execute(path.read_text())
+                db.execute("INSERT INTO schema_migrations VALUES (?, ?)", (version, now().isoformat()))
+                applied.append(version)
         return applied
 
     @staticmethod
@@ -152,7 +236,7 @@ class Store:
     def stages(self, run_id: str) -> list[dict]:
         with self.connect() as db:
             return [dict(row) | {"output": _json(row["output"])} for row in db.execute(
-                "SELECT * FROM run_stages WHERE run_id = ? ORDER BY at, rowid", (run_id,))]
+                "SELECT * FROM run_stages WHERE run_id = ? ORDER BY at, stage, key", (run_id,))]
 
     def create(self, request: ProjectInput, mode: Mode) -> tuple[str, str]:
         project_id, run_id, timestamp = str(uuid4()), str(uuid4()), now().isoformat()
@@ -203,10 +287,10 @@ class Store:
                     continue
                 link_id = db.execute(
                     """INSERT INTO project_companies (project_id, company_id, position, name, website, discovery, added_by)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id""",
                     (project_id, company_id, position + len(links), company.name, company.website,
                      company.discovery.model_dump_json(), job_id),
-                ).lastrowid
+                ).fetchone()["id"]
                 links.append(link_id)
             if job_id:
                 message = f"{len(links)} new competitors added." if links else "No new eligible competitors found."
@@ -223,14 +307,14 @@ class Store:
         return db.execute(
             """INSERT INTO facts (link_id, kind, statement, evidence_note, observed_date, source_url, source_title,
             source_method, retrieved_at, details, slot, origin, created_at, verified_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""",
             (link_id, fact.kind, fact.statement, fact.evidence_note,
              fact.observed_date.isoformat() if fact.observed_date else None,
              fact.source.url, fact.source.title, fact.source.method,
              fact.source.retrieved_at.isoformat() if fact.source.retrieved_at else None,
              json.dumps(details) if details else None, fact_slot(fact.kind, fact.statement, details, fact.source.url),
              origin, stamp, stamp),
-        ).lastrowid
+        ).fetchone()["id"]
 
     def save_finding(self, run_id: str, link_id: int, name: str, finding: Finding, *, meta: dict | None = None,
                      failed: bool = False) -> dict:
@@ -399,9 +483,9 @@ f"""SELECT revision, {PLAN_TRIGGER}, source_id, change_summary, created_at, leng
 
     def get_plan(self, project_id: str, revision: int | None = None) -> dict | None:
         with self.connect() as db:
-            row = db.execute(
-                """SELECT * FROM plan_revisions WHERE project_id = ? AND (? IS NULL OR revision = ?)
-                ORDER BY revision DESC LIMIT 1""", (project_id, revision, revision)).fetchone()
+            where, args = ("", (project_id,)) if revision is None else (" AND revision = ?", (project_id, revision))
+            row = db.execute(f"SELECT * FROM plan_revisions WHERE project_id = ?{where} ORDER BY revision DESC LIMIT 1",
+                             args).fetchone()
             if row is None:
                 return None
             plan = dict(row)
@@ -467,7 +551,7 @@ f"""SELECT revision, {PLAN_TRIGGER}, source_id, change_summary, created_at, leng
     def list_jobs(self, project_id: str) -> list[dict]:
         with self.connect() as db:
             return [dict(row) | {"summary": _json(row["summary"])} for row in db.execute(
-                "SELECT * FROM jobs WHERE project_id = ? ORDER BY started_at DESC, rowid DESC", (project_id,))]
+                "SELECT * FROM jobs WHERE project_id = ? ORDER BY started_at DESC, id DESC", (project_id,))]
 
     def _changes(self, db: sqlite3.Connection, where: str, value: str) -> list[dict]:
         rows = db.execute(
@@ -566,7 +650,7 @@ f"""SELECT revision, {PLAN_TRIGGER}, source_id, change_summary, created_at, leng
 
     def chat_messages(self, project_id: str, limit: int = 50) -> list[dict]:
         with self.connect() as db:
-            return self._messages(db, project_id, "1 ORDER BY id DESC LIMIT ?", (limit,))[::-1]
+            return self._messages(db, project_id, "TRUE ORDER BY id DESC LIMIT ?", (limit,))[::-1]
 
     def chat_request(self, project_id: str, request_id: str) -> list[dict]:
         with self.connect() as db:
@@ -675,7 +759,7 @@ f"""SELECT revision, {PLAN_TRIGGER}, source_id, change_summary, created_at, leng
             result = db.execute(
                 """INSERT INTO prototypes (project_id, status) VALUES (?, 'building')
                 ON CONFLICT(project_id) DO UPDATE SET status = 'building'
-                WHERE prototypes.status = 'failed' OR (? AND prototypes.status = 'ready')""", (project_id, int(replace)),
+                WHERE prototypes.status = 'failed' OR (? AND prototypes.status = 'ready')""", (project_id, replace),
             )
             return result.rowcount == 1
 

@@ -626,6 +626,7 @@ async def test_typed_instruction_targets_only_the_last_answer_and_needs_a_plan(s
 
 # ---- migration ----
 
+@pytest.mark.sqlite_only
 def test_migration_0004_upgrades_a_database_from_before_the_chat(tmp_path, settings):
     path = tmp_path / "research.db"
     migrations = Path(skills.__file__).with_name("migrations")
