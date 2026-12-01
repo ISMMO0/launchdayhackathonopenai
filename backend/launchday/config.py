@@ -64,6 +64,15 @@ class Settings(BaseSettings):
     geocoder_user_agent: str = ""
     map_tile_url: str = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
     map_tile_attribution: str = '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>'
+    # Per-account limits over rolling windows; 0 turns a limit off. Research counts every start
+    # (new project, resume, clarification, Watcher/Upgrader job); chat counts answered questions.
+    research_runs_per_day: int = Field(5, ge=0, le=1000)
+    website_builds_per_day: int = Field(3, ge=0, le=1000)
+    chat_messages_per_hour: int = Field(30, ge=0, le=1000)
+    # Sign-in and sign-up attempts per client address, and sign-in attempts per email.
+    auth_attempts_per_15_minutes: int = Field(10, ge=0, le=1000)
+    # Research runs at once across all accounts (each account has at most one).
+    max_active_runs: int = Field(3, ge=1, le=20)
     mollie_api_key: SecretStr = SecretStr("")
     public_app_url: str = ""
     mollie_local_test_mode: bool = False

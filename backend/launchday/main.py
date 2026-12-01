@@ -28,10 +28,12 @@ from .live import LiveResearch
 from .models import AuthInput, BusinessType, CheckoutInput, Idea, Location, ProjectInput, Short
 from .pipeline import run_project
 from .refresh import run_job, scheduler
-from .store import EmailTaken, JobInProgress, PlanNoteError, RunInProgress, Store, now
+from .store import EmailTaken, JobInProgress, PlanNoteError, RunInProgress, ServerBusy, Store, now
 
 logger = logging.getLogger(__name__)
 
+BUSY = "The agents are at capacity right now. Try again in a few minutes."
+ONE_RUN = "You already have a research run in progress. Wait for it to finish."
 NO_PROVIDER = "Live research requires OPENAI_API_KEY in the server environment. Demo mode must be selected explicitly."
 
 
@@ -169,6 +171,29 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
 
     User = Annotated[dict, Depends(current_user)]
 
+    # ---- rate limits: rolling windows stored in usage_events, so they hold across restarts ----
+
+    def take(subject: str, action: str, limit: int, window: int, message: str) -> int | None:
+        """Count one use, or answer 429 with Retry-After. Returns the event id (for a refund) or None if off."""
+        if not limit:
+            return None
+        event, wait = store.take(subject, action, limit, window)
+        if event is None:
+            later = f"{-(-wait // 3600)} hours" if wait > 5400 else f"{-(-wait // 60)} minutes"
+            raise HTTPException(429, f"{message} Try again in about {later}.", headers={"Retry-After": str(wait)})
+        return event
+
+    def take_research(user: dict) -> int | None:
+        n = settings.research_runs_per_day
+        return take(user["id"], "research", n, 86400, f"You have used your {n} research runs for today.")
+
+    def take_auth(request: Request, email: str | None) -> None:
+        n = settings.auth_attempts_per_15_minutes
+        message = "Too many sign-in attempts."
+        take("ip:" + (request.client.host if request.client else "unknown"), "auth", n, 900, message)
+        if email:
+            take("email:" + email, "auth", n, 900, message)
+
     def start_session(response: Response, user: dict) -> dict:
         token = new_session_token()
         store.create_session(user["id"], token_hash(token), now_plus(SESSION_DAYS * 86400))
@@ -177,7 +202,8 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
         return {"id": user["id"], "email": user["email"]}
 
     @app.post("/api/auth/signup", status_code=201)
-    def signup(body: AuthInput, response: Response):
+    def signup(body: AuthInput, request: Request, response: Response):
+        take_auth(request, None)
         email = normalize_email(body.email)
         if email is None:
             raise HTTPException(422, "Enter a valid email address.")
@@ -188,8 +214,9 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
         return start_session(response, user)
 
     @app.post("/api/auth/login")
-    def login(body: AuthInput, response: Response):
+    def login(body: AuthInput, request: Request, response: Response):
         email = normalize_email(body.email)
+        take_auth(request, email)
         user = store.user_by_email(email) if email else None
         if not verify_password(body.password, user["password_hash"] if user else None):
             raise HTTPException(401, "Email or password is incorrect.")
@@ -277,10 +304,13 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
         if project["mode"] != settings.research_mode:
             raise HTTPException(409, f"This is a {project['mode']} project; the server is in {settings.research_mode} mode.")
         if message:
+            event = take_research({"id": project["user_id"]})
             try:
-                store.reopen(project["run_id"], message)
-            except RunInProgress:
-                raise HTTPException(409, "A research run is already in progress. Wait for it to finish.")
+                store.reopen(project["run_id"], message, max_active=settings.max_active_runs)
+            except (RunInProgress, ServerBusy) as error:
+                if event:
+                    store.refund(event)
+                raise HTTPException(409, ONE_RUN) if isinstance(error, RunInProgress) else HTTPException(503, BUSY)
         cancelled.discard(project["run_id"])
         spawn(project["run_id"], run_project(store, research, project["id"], project["run_id"],
                                              checkpoints=settings.checkpoints, cancelled=cancelled))
@@ -313,7 +343,12 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
             build = codex_builder.build
         else:
             raise HTTPException(503, "Live prototype generation requires live mode and CODEX_API_KEY.")
-        if store.start_prototype(key, replace=regenerate):
+        n = settings.website_builds_per_day
+        event = take(user["id"], "website", n, 86400, f"You have used your {n} website builds for today.")
+        if not store.start_prototype(key, replace=regenerate):
+            if event:
+                store.refund(event)
+        else:
             async def run_prototype():
                 try:
                     plan = store.get_plan(key)
@@ -339,10 +374,13 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
     @app.post("/api/projects", status_code=202)
     async def create_project(request: ProjectInput, response: Response, user: User):
         provider()
+        event = take_research(user)
         try:
-            project_id, run_id = store.create(request, settings.research_mode, user["id"])
-        except RunInProgress:
-            raise HTTPException(409, "A research run is already in progress. Wait for it to finish.")
+            project_id, run_id = store.create(request, settings.research_mode, user["id"], max_active=settings.max_active_runs)
+        except (RunInProgress, ServerBusy) as error:
+            if event:
+                store.refund(event)
+            raise HTTPException(409, ONE_RUN) if isinstance(error, RunInProgress) else HTTPException(503, BUSY)
         start_run({"id": project_id, "run_id": run_id, "mode": settings.research_mode}, None)
         response.headers["Location"] = f"/api/projects/{project_id}"
         return {"id": project_id}
@@ -487,9 +525,12 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
             raise HTTPException(409, f"This is a {project['mode']} project; the server is in {settings.research_mode} mode.")
         if not project["brief"]:
             raise HTTPException(409, "This project has no qualified brief yet. Complete its research run first.")
+        event = take_research(user)
         try:
             job_id = store.create_job(project["id"], request.kind, "manual")
         except JobInProgress:
+            if event:
+                store.refund(event)
             raise HTTPException(409, "A run or refresh job is already active for this project.")
         spawn(job_id, run_job(store, research, settings, job_id, cancelled))
         response.headers["Location"] = f"/api/jobs/{job_id}"
@@ -519,9 +560,12 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
         research = provider()
         if project["mode"] != settings.research_mode:
             raise HTTPException(409, f"This is a {project['mode']} project; the server is in {settings.research_mode} mode.")
+        event = take_research(user)
         try:
             store.reopen_job(job["id"])
         except JobInProgress:
+            if event:
+                store.refund(event)
             raise HTTPException(409, "A run or refresh job is already active for this project.")
         cancelled.discard(job["id"])
         spawn(job["id"], run_job(store, research, settings, job["id"], cancelled))
@@ -551,6 +595,8 @@ def create_app(settings: Settings | None = None, research=None, chat=None) -> Fa
             raise HTTPException(409, "Research is still running for this project. Ask again when it has finished.")
         if app.state.chat is None:
             raise HTTPException(503, NO_PROVIDER)
+        n = settings.chat_messages_per_hour
+        take(user["id"], "chat", n, 3600, f"You have asked {n} questions in the last hour.")
         chatting.add(key)
         try:
             return {"messages": await respond(store, app.state.chat, settings, project, request.request_id, request.message),
