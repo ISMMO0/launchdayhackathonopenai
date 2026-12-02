@@ -6,6 +6,8 @@
 
 An OpenAI-powered launch workspace that turns a business idea into sourced research, an actionable launch plan, and a Codex-generated landing page.
 
+**[▶ Watch the demo](https://videotourl.com/videos/1796204330147-25e67ea2-c1d3-4490-9264-a73d006c783e.mp4)**
+
 **Built by [Ismail](https://github.com/ISMMO0), [Guy](https://github.com/guytcheuffa), and [Yassine](https://github.com/yassinehcm) for the Launch Day Hackathon in Paris.**
 
 [The idea](#the-idea) · [Product tour](#product-tour) · [Architecture](#architecture) · [Run locally](#run-locally) · [Team](#team)
