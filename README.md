@@ -183,6 +183,6 @@ npm --prefix frontend run build
 
 ## Team
 
-Built together by **[Ismail](https://github.com/ISMMO0)**, **[Guy](https://github.com/guytcheuffa)**, and **[Yassine](https://github.com/yassinehcm)**, using OpenAI and Codex across development and the product's AI workflow.
+Built together by **[Ismail](https://github.com/ISMMO0)**, **[Guy](https://github.com/guytcheuffa)**, and **[Yassine](https://github.com/yassinehcm)**, using OpenAI and Codex for both development and the product's AI workflow.
 
 Created for the [Launch Day Hackathon](https://luma.com/fg1lny5k) in Paris.
